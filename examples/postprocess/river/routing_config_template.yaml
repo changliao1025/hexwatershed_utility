@@ -1,0 +1,54 @@
+# Example YAML Configuration for 1D Flow Routing Parameter Preparation
+
+input:
+  # Path to input HexWatershed JSON mesh file
+  hexwatershed_json: "hexwatershed.json"
+
+  # Optional: template parameter NetCDF file (e.g. for NetCDF format compatibility)
+  # template_parameter_nc: "template_param.nc"
+
+  # Optional: external GeoTIFF DEM file(s) to sample elevations from via GDAL
+  # dem_geotiff: "path/to/dem.tif"
+
+  # Optional: external GeoTIFF slope raster
+  # slope_geotiff: "path/to/slope.tif"
+
+output:
+  # Target model: "default" (generic standard 1D routing), "mosart", or "cama_flood"
+  target_model: "default"
+
+  # Target output directory
+  output_dir: "output_routing"
+
+  # Explicit output paths (optional, automatically derived from output_dir if omitted)
+  # parameter_nc: "output_routing/routing_parameter.nc"
+  # domain_nc: "output_routing/routing_domain.nc"
+
+  # Export 1D binary vectors (.bin) alongside NetCDF (useful for CaMa-Flood Fortran)
+  export_binary: false
+
+parameters:
+  # Minimum channel bed slope threshold (m/m)
+  min_slope: 0.0005
+
+  # Re-derive channel bed slope from bed elevations and flowline reach lengths
+  recalculate_slope: false
+
+  # Apply topological downhill hydrological conditioning to bed elevations
+  condition_dem: false
+
+  # Hydraulic geometry power-law scaling coefficients (get_geometry)
+  pWidth: 7.2
+  pDepth: 0.27
+
+  # Manning's roughness coefficients
+  manning_river: 0.035
+  manning_floodplain: 0.07
+  manning_hillslope: 0.1
+  manning_tributary: 0.05
+
+  # Number of sub-grid floodplain elevation profile stages
+  flood_levels: 10
+
+  # Maximum downstream connections per cell for bifurcation (default: 1 or auto-detected)
+  # max_downstream: 2

@@ -7,11 +7,19 @@ from hexwatershed_utility.postprocess.river.find_contributing_cells import (
     find_contributing_cells,
 )
 from hexwatershed_utility.postprocess.river.get_geometry import get_geometry
+from hexwatershed_utility.postprocess.river.prepare_1d_flow_routing_inputs import (
+    FlowRoutingResult,
+    prepare_1d_flow_routing_parameters,
+    prepare_1d_flow_routing_parameters_from_yaml,
+)
 
 __all__ = [
     "get_geometry",
     "find_contributing_cells",
     "build_contributing_cells_all",
+    "FlowRoutingResult",
+    "prepare_1d_flow_routing_parameters",
+    "prepare_1d_flow_routing_parameters_from_yaml",
 ]
 
 try:
@@ -20,6 +28,21 @@ try:
     )
 
     __all__.append("convert_hexwatershed_json_to_river_parameter_file")
+except ImportError:
+    pass
+
+try:
+    from hexwatershed_utility.postprocess.river.convert_hexwatershed_outputs_to_cama_flood import (
+        convert_hexwatershed_json_to_cama_flood_inputs,
+        convert_hexwatershed_json_to_cama_flood_unstructured,
+    )
+
+    __all__.extend(
+        [
+            "convert_hexwatershed_json_to_cama_flood_inputs",
+            "convert_hexwatershed_json_to_cama_flood_unstructured",
+        ]
+    )
 except ImportError:
     pass
 

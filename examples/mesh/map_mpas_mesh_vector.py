@@ -5,10 +5,13 @@ aFilename_in = []
 
 sFilename_mesh = "/Users/changliao/scratch/earthmesh/huanghe/mpas20261101002/mpas.geojson"
 sFilename_river_raw = "/Users/changliao/scratch/earthmesh/huanghe/river_network/3.00E+03_6.40E+09/cropped_river_network_simplified_3.00E+03_6.40E+09.geojson"
-aFilename_in.append(sFilename_mesh)
-aFilename_in.append(sFilename_river_raw)
 
-sFilename_out = "/Users/changliao/scratch/earthmesh/huanghe/mpas20261101002/mpas_river_map.png"
+sFilename_flow_direction = "/Users/changliao/scratch/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/00000001/flow_direction.geojson"
+aFilename_in.append(sFilename_mesh)
+# aFilename_in.append(sFilename_river_raw)
+aFilename_in.append(sFilename_flow_direction)
+
+sFilename_out = "/Users/changliao/scratch/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/mpas_flow_direction.png"
 
 map_multiple_vector_files(
     aFiletype_in,
@@ -34,7 +37,7 @@ map_multiple_vector_files(
     iDPI_in=600,
     iSize_x_in=None,
     iSize_y_in=None,
-    aThickness_in=[0.3, 1],
+    aThickness_in=[0.3, 0.5],
     aColor_in=["black", "blue"],
     aMissing_value_in=None,
     aData_max_in=None,

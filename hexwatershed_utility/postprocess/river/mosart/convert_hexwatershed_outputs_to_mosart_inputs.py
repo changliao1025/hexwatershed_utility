@@ -13,7 +13,7 @@ from hexwatershed_utility.postprocess.river.prepare_1d_flow_routing_inputs impor
 logger = logging.getLogger(__name__)
 
 
-def convert_hexwatershed_json_to_river_parameter_file(
+def convert_hexwatershed_json_to_mosart_parameter_file(
     sFilename_json_in: str,
     sFilename_river_parameter_in: str,
     sFilename_river_parameter_out: str,

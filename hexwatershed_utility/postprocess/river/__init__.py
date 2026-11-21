@@ -9,6 +9,7 @@ from hexwatershed_utility.postprocess.river.find_contributing_cells import (
 from hexwatershed_utility.postprocess.river.get_geometry import get_geometry
 from hexwatershed_utility.postprocess.river.prepare_1d_flow_routing_inputs import (
     FlowRoutingResult,
+    export_flow_direction_with_routing_parameters,
     prepare_1d_flow_routing_parameters,
     prepare_1d_flow_routing_parameters_from_yaml,
 )
@@ -20,19 +21,20 @@ __all__ = [
     "FlowRoutingResult",
     "prepare_1d_flow_routing_parameters",
     "prepare_1d_flow_routing_parameters_from_yaml",
+    "export_flow_direction_with_routing_parameters",
 ]
 
 try:
-    from hexwatershed_utility.postprocess.river.convert_hexwatershed_outputs_to_river_inputs import (
-        convert_hexwatershed_json_to_river_parameter_file,
+    from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_outputs_to_mosart_inputs import (
+        convert_hexwatershed_json_to_mosart_parameter_file,
     )
 
-    __all__.append("convert_hexwatershed_json_to_river_parameter_file")
+    __all__.append("convert_hexwatershed_json_to_mosart_parameter_file")
 except ImportError:
     pass
 
 try:
-    from hexwatershed_utility.postprocess.river.convert_hexwatershed_outputs_to_cama_flood import (
+    from hexwatershed_utility.postprocess.river.cama.convert_hexwatershed_outputs_to_cama_flood import (
         convert_hexwatershed_json_to_cama_flood_inputs,
         convert_hexwatershed_json_to_cama_flood_unstructured,
     )

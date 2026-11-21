@@ -2,27 +2,42 @@
 
 input:
   # Path to input HexWatershed JSON mesh file
-  hexwatershed_json: "hexwatershed.json"
-
+  hexwatershed_json: "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/hexwatershed.json"
+  hexwatershed_mesh_geojson: "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/pyflowline/mpas.geojson"
+  hexwatershed_flow_direction_geojson: "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/00000001/flow_direction.geojson"
   # Optional: template parameter NetCDF file (e.g. for NetCDF format compatibility)
-  # template_parameter_nc: "template_param.nc"
+  template_parameter_nc: ""
 
   # Optional: external GeoTIFF DEM file(s) to sample elevations from via GDAL
-  # dem_geotiff: "path/to/dem.tif"
+  dem_geotiff: "/Users/changliao/scratch/rawdata/hydrology/hydrosheds/hydrosheds/as_dem_3s/as_dem_3s.tif"
 
   # Optional: external GeoTIFF slope raster
   # slope_geotiff: "path/to/slope.tif"
+
+  # Optional: annual runoff NetCDF file(s) or raster to derive bankfull geometry
+  runoff_files:
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1980.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1981.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1982.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1983.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1984.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1985.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1986.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1987.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1988.daily.025deg.nc"
+     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1989.daily.025deg.nc"
+  variable_runoff: "totrunoff"
 
 output:
   # Target model: "default" (generic standard 1D routing), "mosart", or "cama_flood"
   target_model: "default"
 
   # Target output directory
-  output_dir: "output_routing"
+  output_dir: "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe"
 
   # Explicit output paths (optional, automatically derived from output_dir if omitted)
-  # parameter_nc: "output_routing/routing_parameter.nc"
-  # domain_nc: "output_routing/routing_domain.nc"
+  # parameter_nc: "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe/routing_parameter.nc"
+  # domain_nc: "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe/routing_domain.nc"
 
   # Export 1D binary vectors (.bin) alongside NetCDF (useful for CaMa-Flood Fortran)
   export_binary: false
@@ -41,6 +56,12 @@ parameters:
   pWidth: 7.2
   pDepth: 0.27
 
+  # Trapezoidal channel bank side slope ratio (z horizontal : 1 vertical)
+  channel_side_slope: 1.0
+
+  # Optional: ratio of channel bed width to bankfull width (alternative to side slope)
+  # bed_width_ratio: 0.6
+
   # Manning's roughness coefficients
   manning_river: 0.035
   manning_floodplain: 0.07
@@ -50,5 +71,5 @@ parameters:
   # Number of sub-grid floodplain elevation profile stages
   flood_levels: 10
 
-  # Maximum downstream connections per cell for bifurcation (default: 1 or auto-detected)
+  # Maximum downstream connections per cell for bifurcation (default: auto-detected or 1)
   # max_downstream: 2

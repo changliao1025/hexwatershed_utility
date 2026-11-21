@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from hexwatershed_utility.postprocess.river.prepare_1d_flow_routing_inputs impor
 from tests.fixtures.synthetic_data import create_synthetic_mesh_json, create_synthetic_mosart_files
 
 try:
-    from osgeo import gdal, osr
+    from osgeo import gdal, ogr, osr
 
     _HAS_GDAL = True
 except ImportError:
@@ -89,8 +90,6 @@ class TestPrepare1DFlowRouting(unittest.TestCase):
                     "ID",
                     "CellID",
                     "downIDs",
-                    "dnID",
-                    "next_cell",
                     "lon",
                     "lat",
                     "elevtn",
@@ -117,9 +116,11 @@ class TestPrepare1DFlowRouting(unittest.TestCase):
                 for v in core_vars:
                     self.assertIn(v, ds.variables)
 
-                # Confirm fdir and areaTotal are not present
+                # Confirm legacy fields (dnID, fdir, areaTotal, next_cell) are not present
+                self.assertNotIn("dnID", ds.variables)
                 self.assertNotIn("fdir", ds.variables)
                 self.assertNotIn("areaTotal", ds.variables)
+                self.assertNotIn("next_cell", ds.variables)
 
                 # Check CF attributes
                 self.assertEqual(ds.Conventions, "CF-1.6")
@@ -128,9 +129,7 @@ class TestPrepare1DFlowRouting(unittest.TestCase):
 
                 # Outlet cell connectivity check (cell index 6 -> downIDs == -9999)
                 down_ids = ds.variables["downIDs"][:]
-                dn_id = ds.variables["dnID"][:]
                 self.assertTrue(down_ids.data[6] == -9999 or np.ma.is_masked(down_ids[6]))
-                self.assertTrue(dn_id.data[6] == -9999 or np.ma.is_masked(dn_id[6]))
 
     def test_yaml_configuration_support(self):
         """Test driving flow routing preparation via YAML configuration file."""
@@ -321,6 +320,318 @@ class TestPrepare1DFlowRouting(unittest.TestCase):
 
                 # Verify floodplain width > bankfull width
                 self.assertTrue(np.all(w_fld > 0.0))
+
+    def test_annual_netcdf_totrunoff_integration(self):
+        """Test prepare_1d_flow_routing_parameters with annual NetCDF totrunoff files."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_file = os.path.join(tmpdir, "hexwatershed.json")
+            out_param = os.path.join(tmpdir, "param_totrunoff.nc")
+            create_synthetic_mesh_json(json_file, n_cells=5)
+
+            # Create 2 annual NetCDF files
+            lons_grid = np.linspace(-105.0, -95.0, 10)
+            lats_grid = np.linspace(35.0, 45.0, 10)
+            nc_files = []
+            for y_idx, yr in enumerate([2010, 2011]):
+                nc_path = os.path.join(tmpdir, f"totrunoff_{yr}.nc")
+                with nc.Dataset(nc_path, "w") as ds:
+                    ds.createDimension("time", 5)
+                    ds.createDimension("lat", len(lats_grid))
+                    ds.createDimension("lon", len(lons_grid))
+                    v_lat = ds.createVariable("lat", "f8", ("lat",))
+                    v_lat[:] = lats_grid
+                    v_lon = ds.createVariable("lon", "f8", ("lon",))
+                    v_lon[:] = lons_grid
+                    v_ro = ds.createVariable("totrunoff", "f4", ("time", "lat", "lon"))
+                    v_ro.units = "mm/s"
+                    v_ro[:] = np.full(
+                        (5, len(lats_grid), len(lons_grid)), 0.001 * (y_idx + 1), dtype=np.float32
+                    )
+                nc_files.append(nc_path)
+
+            res = prepare_1d_flow_routing_parameters(
+                sFilename_json_in=json_file,
+                sFilename_parameter_out=out_param,
+                sFilename_runoff=nc_files,
+                sVariable_runoff="totrunoff",
+            )
+
+            with nc.Dataset(res.parameter_file, "r") as ds:
+                w_bkf = ds.variables["channel_bankfull_width"][:]
+                d_bkf = ds.variables["channel_bankfull_depth"][:]
+                self.assertTrue(np.all(w_bkf > 0.0))
+                self.assertTrue(np.all(d_bkf > 0.0))
+
+    def test_yaml_configuration_with_runoff_files(self):
+        """Test driving flow routing preparation via YAML with runoff_files specified."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_file = os.path.join(tmpdir, "hexwatershed.json")
+            create_synthetic_mesh_json(json_file, n_cells=5)
+
+            # Create 2 annual NetCDF files
+            lons_grid = np.linspace(-105.0, -95.0, 10)
+            lats_grid = np.linspace(35.0, 45.0, 10)
+            nc_files = []
+            for y_idx, yr in enumerate([2015, 2016]):
+                nc_path = os.path.join(tmpdir, f"totrunoff_{yr}.nc")
+                with nc.Dataset(nc_path, "w") as ds:
+                    ds.createDimension("time", 5)
+                    ds.createDimension("lat", len(lats_grid))
+                    ds.createDimension("lon", len(lons_grid))
+                    v_lat = ds.createVariable("lat", "f8", ("lat",))
+                    v_lat[:] = lats_grid
+                    v_lon = ds.createVariable("lon", "f8", ("lon",))
+                    v_lon[:] = lons_grid
+                    v_ro = ds.createVariable("totrunoff", "f4", ("time", "lat", "lon"))
+                    v_ro.units = "mm/s"
+                    v_ro[:] = np.full(
+                        (5, len(lats_grid), len(lons_grid)), 0.002 * (y_idx + 1), dtype=np.float32
+                    )
+                nc_files.append(nc_path)
+
+            out_dir = os.path.join(tmpdir, "out_runoff_yaml")
+            yaml_file = os.path.join(tmpdir, "config_runoff.yaml")
+            yaml_data = {
+                "input": {
+                    "hexwatershed_json": json_file,
+                    "runoff_files": nc_files,
+                    "variable_runoff": "totrunoff",
+                },
+                "output": {
+                    "output_dir": out_dir,
+                    "target_model": "default",
+                },
+            }
+            with open(yaml_file, "w") as fp:
+                yaml.dump(yaml_data, fp)
+
+            # Test load_flow_routing_config
+            cfg = load_flow_routing_config(yaml_file)
+            self.assertEqual(cfg["runoff_files"], nc_files)
+            self.assertEqual(cfg["variable_runoff"], "totrunoff")
+
+            # Run full generation from YAML
+            res = prepare_1d_flow_routing_parameters_from_yaml(yaml_file)
+            self.assertTrue(os.path.exists(res.parameter_file))
+            with nc.Dataset(res.parameter_file, "r") as ds:
+                w_bkf = ds.variables["channel_bankfull_width"][:]
+                self.assertTrue(np.all(w_bkf > 0.0))
+
+    def test_flow_direction_vector_attribute_attachment(self):
+        """Test attaching flow routing parameters into flow direction vector (GeoJSON)."""
+        import json
+
+        from osgeo import ogr, osr
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_file = os.path.join(tmpdir, "hexwatershed.json")
+            create_synthetic_mesh_json(json_file, n_cells=5)
+
+            with open(json_file) as fp:
+                cells = json.load(fp)
+
+            # Create synthetic flow direction GeoJSON (LineStrings from cell i to downslope)
+            flow_dir_in = os.path.join(tmpdir, "flow_direction.geojson")
+            driver = ogr.GetDriverByName("GeoJSON")
+            ds_vec = driver.CreateDataSource(flow_dir_in)
+            srs = osr.SpatialReference()
+            srs.ImportFromEPSG(4326)
+            layer = ds_vec.CreateLayer("flow_direction", srs, ogr.wkbLineString)
+            layer.CreateField(ogr.FieldDefn("lineid", ogr.OFTInteger))
+            layer.CreateField(ogr.FieldDefn("stream_segment", ogr.OFTInteger))
+
+            cell_dict = {c["lCellID"]: c for c in cells}
+            line_count = 0
+            for idx, c in enumerate(cells):
+                dn_id = c["lCellID_downslope"]
+                if dn_id in cell_dict and dn_id != -1:
+                    c_dn = cell_dict[dn_id]
+                    line = ogr.Geometry(ogr.wkbLineString)
+                    line.AddPoint(c["dLongitude_center_degree"], c["dLatitude_center_degree"])
+                    line.AddPoint(c_dn["dLongitude_center_degree"], c_dn["dLatitude_center_degree"])
+
+                    feat = ogr.Feature(layer.GetLayerDefn())
+                    feat.SetGeometry(line)
+                    feat.SetField("lineid", idx + 1)
+                    feat.SetField("stream_segment", 1)
+                    layer.CreateFeature(feat)
+                    line_count += 1
+            ds_vec = layer = None
+
+            out_dir = os.path.join(tmpdir, "out_with_flowdir")
+            yaml_file = os.path.join(tmpdir, "routing_with_flowdir.yaml")
+            yaml_data = {
+                "input": {
+                    "hexwatershed_json": json_file,
+                    "hexwatershed_flow_direction_geojson": flow_dir_in,
+                },
+                "output": {
+                    "output_dir": out_dir,
+                    "target_model": "default",
+                },
+            }
+            with open(yaml_file, "w") as fp:
+                yaml.dump(yaml_data, fp)
+
+            res = prepare_1d_flow_routing_parameters_from_yaml(yaml_file)
+
+            self.assertIsNotNone(res.flow_direction_file)
+            self.assertTrue(os.path.exists(res.flow_direction_file))
+
+            # Inspect output vector attributes
+            out_ds = ogr.Open(res.flow_direction_file)
+            out_layer = out_ds.GetLayer(0)
+            self.assertEqual(out_layer.GetFeatureCount(), line_count)
+
+            # Check that new hydraulic parameter fields were attached
+            defn = out_layer.GetLayerDefn()
+            field_names = [defn.GetFieldDefn(i).GetName() for i in range(defn.GetFieldCount())]
+            for expected_f in [
+                "w_bkf",
+                "w_bed",
+                "d_bkf",
+                "z_slope",
+                "w_fld",
+                "rivslp",
+                "rivlen",
+                "elevtn",
+                "cell_id",
+                "id",
+                "down_id",
+            ]:
+                self.assertIn(expected_f, field_names)
+
+            # Check feature values
+            feat = out_layer.GetNextFeature()
+            self.assertGreater(feat.GetField("w_bkf"), 0.0)
+            self.assertGreater(feat.GetField("w_bed"), 0.0)
+            self.assertGreater(feat.GetField("d_bkf"), 0.0)
+            self.assertGreater(feat.GetField("z_slope"), 0.0)
+            self.assertGreater(feat.GetField("w_fld"), 0.0)
+            out_ds = None
+
+    def test_hexwatershed_mesh_geojson_and_uraster_profile(self):
+        """Test subgrid absolute elevation quantiles derived via URaster from mesh polygons."""
+        if not _HAS_GDAL:
+            self.skipTest("GDAL not installed")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_file = os.path.join(tmpdir, "hexwatershed.json")
+            create_synthetic_mesh_json(json_file, n_cells=3)
+
+            # Create synthetic DEM GeoTIFF with gradient values
+            dem_file = os.path.join(tmpdir, "synthetic_dem.tif")
+            driver = gdal.GetDriverByName("GTiff")
+            ds_dem = driver.Create(dem_file, 20, 20, 1, gdal.GDT_Float32)
+            ds_dem.SetGeoTransform([-100.5, 0.05, 0, 40.5, 0, -0.05])
+            srs = osr.SpatialReference()
+            srs.ImportFromEPSG(4326)
+            ds_dem.SetProjection(srs.ExportToWkt())
+            band = ds_dem.GetRasterBand(1)
+            # 20x20 gradient from 100.0 to 200.0
+            dem_arr = np.linspace(100.0, 200.0, 400, dtype=np.float32).reshape(20, 20)
+            band.WriteArray(dem_arr)
+            band.FlushCache()
+            ds_dem = None
+
+            # Create mesh polygon GeoJSON (hexwatershed_mesh_geojson)
+            mesh_geojson = os.path.join(tmpdir, "mesh.geojson")
+            drv_vec = ogr.GetDriverByName("GeoJSON")
+            ds_vec = drv_vec.CreateDataSource(mesh_geojson)
+            layer = ds_vec.CreateLayer("mesh", srs, ogr.wkbPolygon)
+            layer.CreateField(ogr.FieldDefn("cellid", ogr.OFTInteger))
+
+            with open(json_file) as fp:
+                cells = json.load(fp)
+
+            for c in cells:
+                cid = c["lCellID"]
+                cx = c["dLongitude_center_degree"]
+                cy = c["dLatitude_center_degree"]
+                r = 0.03
+                ring = ogr.Geometry(ogr.wkbLinearRing)
+                for ang in np.linspace(0, 2 * np.pi, 7):
+                    ring.AddPoint(cx + r * np.cos(ang), cy + r * np.sin(ang))
+                poly = ogr.Geometry(ogr.wkbPolygon)
+                poly.AddGeometry(ring)
+
+                feat = ogr.Feature(layer.GetLayerDefn())
+                feat.SetGeometry(poly)
+                feat.SetField("cellid", cid)
+                layer.CreateFeature(feat)
+
+            ds_vec = layer = None
+
+            yaml_file = os.path.join(tmpdir, "config.yaml")
+            out_dir = os.path.join(tmpdir, "output")
+            cfg_data = {
+                "input": {
+                    "hexwatershed_json": json_file,
+                    "hexwatershed_mesh_geojson": mesh_geojson,
+                    "dem_geotiff": dem_file,
+                },
+                "output": {
+                    "output_dir": out_dir,
+                    "target_model": "default",
+                },
+                "parameters": {
+                    "flood_levels": 10,
+                },
+            }
+            with open(yaml_file, "w") as fp:
+                yaml.dump(cfg_data, fp)
+
+            res = prepare_1d_flow_routing_parameters_from_yaml(yaml_file)
+            self.assertTrue(os.path.exists(res.parameter_file))
+
+            # Inspect parameter NetCDF
+            with nc.Dataset(res.parameter_file, "r") as ds:
+                self.assertIn("fldhgt", ds.variables)
+                fldhgt = ds.variables["fldhgt"][:]
+                elevtn = ds.variables["elevtn"][:]
+                self.assertEqual(fldhgt.shape, (10, 3))
+
+                # Check absolute elevation values (should be in range [100, 200])
+                self.assertTrue(np.all(fldhgt >= 100.0))
+                self.assertTrue(np.all(fldhgt <= 200.0))
+
+                # Monotonically increasing across flood levels
+                for lev in range(9):
+                    self.assertTrue(np.all(fldhgt[lev + 1, :] >= fldhgt[lev, :]))
+
+    def test_zero_flowline_length_pyearth_fallback(self):
+        """Test that rivlen is automatically derived from pyearth great-circle distance when dLength_flowline is 0."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_file = os.path.join(tmpdir, "hexwatershed.json")
+            create_synthetic_mesh_json(json_file, n_cells=3)
+
+            # Set dLength_flowline to 0.0 in all cells
+            with open(json_file) as fp:
+                cells = json.load(fp)
+            for c in cells:
+                c["dLength_flowline"] = 0.0
+            with open(json_file, "w") as fp:
+                json.dump(cells, fp)
+
+            out_param = os.path.join(tmpdir, "routing_param.nc")
+            out_dom = os.path.join(tmpdir, "routing_dom.nc")
+
+            res = prepare_1d_flow_routing_parameters(
+                sFilename_json_in=json_file,
+                sFilename_parameter_out=out_param,
+                sFilename_domain_out=out_dom,
+                sTarget_model="default",
+            )
+
+            # Check that rivlen in NetCDF is non-zero and positive
+            with nc.Dataset(out_param, "r") as ds:
+                self.assertIn("rivlen", ds.variables)
+                rivlen = ds.variables["rivlen"][:]
+                self.assertEqual(len(rivlen), 3)
+                self.assertTrue(np.all(rivlen > 0.0))
+                # For cell 0 -> cell 1, distance should be ~11 km (0.1 deg longitude at 40N)
+                self.assertGreater(rivlen[0], 5000.0)
+                self.assertLess(rivlen[0], 15000.0)
 
 
 if __name__ == "__main__":

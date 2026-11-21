@@ -5,25 +5,25 @@ import unittest
 import netCDF4 as nc
 import numpy as np
 
-from hexwatershed_utility.postprocess.river.convert_hexwatershed_outputs_to_river_inputs import (
-    convert_hexwatershed_json_to_river_parameter_file,
+from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_outputs_to_mosart_inputs import (
+    convert_hexwatershed_json_to_mosart_parameter_file,
 )
 from tests.fixtures.synthetic_data import create_synthetic_mesh_json, create_synthetic_mosart_files
 
 
 class TestParameterConversion(unittest.TestCase):
-    def test_convert_hexwatershed_json_to_river_parameter_file(self):
+    def test_convert_hexwatershed_json_to_mosart_parameter_file(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             json_file = os.path.join(tmpdir, "hexwatershed.json")
             template_dom = os.path.join(tmpdir, "template_dom.nc")
             template_param = os.path.join(tmpdir, "template_param.nc")
-            out_param = os.path.join(tmpdir, "river_param_out.nc")
-            out_domain = os.path.join(tmpdir, "river_domain_out.nc")
+            out_param = os.path.join(tmpdir, "mosart_param_out.nc")
+            out_domain = os.path.join(tmpdir, "mosart_domain_out.nc")
 
             create_synthetic_mesh_json(json_file, n_cells=7)
             create_synthetic_mosart_files(template_dom, template_param, n_cells=7)
 
-            p_out, d_out = convert_hexwatershed_json_to_river_parameter_file(
+            p_out, d_out = convert_hexwatershed_json_to_mosart_parameter_file(
                 sFilename_json_in=json_file,
                 sFilename_river_parameter_in=template_param,
                 sFilename_river_parameter_out=out_param,
@@ -43,7 +43,7 @@ class TestParameterConversion(unittest.TestCase):
                     "area",
                     "areaTotal",
                     "areaTotal2",
-                    "dnID",
+                    "downIDs",
                     "CellID",
                     "ID",
                     "latixy",
@@ -56,8 +56,8 @@ class TestParameterConversion(unittest.TestCase):
                     self.assertIn(var_name, ds.variables)
 
                 # Cell 7 is outlet -> -9999 (masked in netCDF4)
-                dn_id = ds.variables["dnID"][:]
-                self.assertTrue(dn_id.data[6] == -9999 or np.ma.is_masked(dn_id[6]))
+                down_id = ds.variables["downIDs"][:]
+                self.assertTrue(down_id.data[6] == -9999 or np.ma.is_masked(down_id[6]))
 
             # Verify domain file
             with nc.Dataset(d_out, "r") as ds_dom:

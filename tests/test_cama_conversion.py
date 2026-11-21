@@ -5,7 +5,7 @@ import unittest
 import netCDF4 as nc
 import numpy as np
 
-from hexwatershed_utility.postprocess.river.convert_hexwatershed_outputs_to_cama_flood import (
+from hexwatershed_utility.postprocess.river.cama.convert_hexwatershed_outputs_to_cama_flood import (
     convert_hexwatershed_json_to_cama_flood_inputs,
     convert_hexwatershed_json_to_cama_flood_unstructured,
 )
@@ -49,8 +49,7 @@ class TestCaMaFloodUnstructuredConversion(unittest.TestCase):
                 expected_vars = [
                     "ID",
                     "CellID",
-                    "dnID",
-                    "next_cell",
+                    "downIDs",
                     "lon",
                     "lat",
                     "elevtn",
@@ -68,11 +67,9 @@ class TestCaMaFloodUnstructuredConversion(unittest.TestCase):
                 for var_name in expected_vars:
                     self.assertIn(var_name, ds.variables)
 
-                # Outlet cell check (Cell 7 -> downslopes is -1 -> dnID == -9999)
-                dn_id = ds.variables["dnID"][:]
-                next_cell = ds.variables["next_cell"][:]
-                self.assertTrue(dn_id.data[6] == -9999 or np.ma.is_masked(dn_id[6]))
-                self.assertTrue(next_cell.data[6] == -9999 or np.ma.is_masked(next_cell[6]))
+                # Outlet cell check (Cell 7 -> downslopes is -1 -> downIDs == -9999)
+                down_id = ds.variables["downIDs"][:]
+                self.assertTrue(down_id.data[6] == -9999 or np.ma.is_masked(down_id[6]))
 
                 # Check positive geometry
                 rwid = ds.variables["rivwth"][:]

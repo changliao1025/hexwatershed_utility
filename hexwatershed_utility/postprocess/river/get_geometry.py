@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -20,21 +20,21 @@ def get_geometry(
     pWidth_in: Optional[float] = None,
     pDepth_in: Optional[float] = None,
     iFlag_read_runoff: int = 0,
-    nChunk_size: int = 1000,
-    sFilename_runoff: Optional[str] = None,
+    sFilename_runoff: Union[str, Sequence[str], None] = None,
+    dTime_step_second: float = 3.0 * 3600.0,
+    sVariable_runoff: str = "totrunoff",
+    **kwargs,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Retrieve river width, depth and 2-year flood discharge for each mesh cell.
 
-    Optimisations over the original implementation
-    -----------------------------------------------
-    1. Contributing-cell search: replaced O(N²) repeated BFS with a single
-       O(N) topological sort via build_contributing_cells_all().
-    2. Nearest-neighbour mapping: replaced Python loop + per-cell distance
-       calculation with fully vectorised NumPy broadcasting (batched to
-       control peak memory).
-    3. Runoff extraction: pre-extract runoff for ALL cells at once so that
-       the "outside-chunk re-read" anti-pattern is eliminated entirely.
+    Supports:
+    1. Single-file or multi-file annual runoff datasets (NetCDF or GDAL rasters).
+       For multi-file annual NetCDF files (e.g. one file per year), the spatial
+       domain is extracted once from the first file and streaming year-by-year
+       is performed to conserve memory.
+    2. Regional or global spatial coverage with automatic coordinate alignment.
+    3. Empirical power-law relationships when runoff data is omitted.
 
     Args:
         aLongitude_in  : Array of cell longitudes, shape (N,)
@@ -45,8 +45,11 @@ def get_geometry(
         pWidth_in      : Width scaling coefficient (default 7.2).
         pDepth_in      : Depth scaling coefficient (default 0.27).
         iFlag_read_runoff: 1 = use runoff data; 0 = empirical area-based estimate.
-        nChunk_size    : Batch size for vectorised nearest-neighbour mapping
-                         (controls peak memory; default 1000).
+        sFilename_runoff: Path to multi-band runoff raster (GeoTIFF, ENVI, etc.),
+                         a single NetCDF file, a glob pattern, or a sequence/list
+                         of annual NetCDF files.
+        dTime_step_second: Duration of one raster time step in seconds (default 3 hours = 10800 s).
+        sVariable_runoff: Target runoff variable name in NetCDF files (default: "totrunoff").
 
     Returns:
         tuple: (aWidth_out, aDepth_out, aFlood_2yr_out)
@@ -70,94 +73,342 @@ def get_geometry(
     # 2. Runoff path
     # ------------------------------------------------------------------
     if iFlag_read_runoff == 1:
-        nyear = 2009 - 1978
-        nday = nyear * 365
-
-        # --- 2a. Runoff grid definition ---
-        dResolution_runoff = 0.5
-        aLongitude0 = np.arange(-179.75, 180, dResolution_runoff)
-        aLatitude0 = np.arange(-59.75, 90, dResolution_runoff)
-        aLongitude_grid, aLatitude_grid = np.meshgrid(aLongitude0, aLatitude0)
-        nrow, ncol = aLongitude_grid.shape
-
-        # --- 2b. Vectorised nearest-neighbour mapping (batched) ---
-        # For each mesh cell find the (row, col) of the closest runoff grid point.
-        # Processing in batches of nChunk_size avoids allocating an
-        # (N × nrow × ncol) array all at once.
-        logger.info("Building nearest-neighbour mapping (vectorised, batched)...")
-
-        row_idx = np.empty(nCell, dtype=np.int32)
-        col_idx = np.empty(nCell, dtype=np.int32)
-
-        nBatches = int(np.ceil(nCell / nChunk_size))
-        for b in range(nBatches):
-            i0 = b * nChunk_size
-            i1 = min(i0 + nChunk_size, nCell)
-            if b % 10 == 0:
-                logger.info(f"  Batch {b+1}/{nBatches}  (cells {i0}–{i1})...")
-
-            lon_b = aLongitude_arr[i0:i1]  # (B,)
-            lat_b = aLatitude_arr[i0:i1]  # (B,)
-
-            # Squared angular distance — sufficient for argmin
-            # shapes: (B,1,1) - (1,nrow,ncol) → (B,nrow,ncol)
-            dist2 = (lon_b[:, None, None] - aLongitude_grid[None, :, :]) ** 2 + (
-                lat_b[:, None, None] - aLatitude_grid[None, :, :]
-            ) ** 2
-
-            flat = np.argmin(dist2.reshape(i1 - i0, -1), axis=1)  # (B,)
-            row_idx[i0:i1] = flat // ncol
-            col_idx[i0:i1] = flat % ncol
-
-        logger.info("  Nearest-neighbour mapping complete.\n")
-
-        # --- 2c. Load runoff file once ---
-        from pyearth.gis.gdal.read.raster.gdal_read_envi_file import (
-            gdal_read_envi_file_multiple_band,
-        )
-
         if sFilename_runoff is None:
             sFilename_runoff = "/compyfs/liao313/00raw/runoff.dat"
 
-        if not os.path.exists(sFilename_runoff):
-            raise FileNotFoundError(f"Runoff data file not found: {sFilename_runoff}")
+        # Resolve file list
+        if isinstance(sFilename_runoff, (list, tuple)):
+            file_list = [str(f) for f in sFilename_runoff]
+        elif isinstance(sFilename_runoff, str):
+            if any(c in sFilename_runoff for c in ["*", "?", "["]):
+                import glob
 
-        sFilename = sFilename_runoff
-        logger.info(f"Loading runoff data file: {sFilename}...")
-        dummy0 = gdal_read_envi_file_multiple_band(sFilename)
-        aRunoff_source = dummy0[0]  # shape: (nday, nrow, ncol)
+                file_list = sorted(glob.glob(sFilename_runoff))
+                if not file_list:
+                    raise FileNotFoundError(f"No files matched glob pattern: {sFilename_runoff}")
+            else:
+                file_list = [sFilename_runoff]
+        else:
+            raise TypeError(
+                f"sFilename_runoff must be str or Sequence[str], got {type(sFilename_runoff)}"
+            )
 
-        # --- 2d. Extract per-cell runoff in one shot ---
-        # aRunoff_all[t, i] = runoff at the grid point nearest to cell i on day t
-        logger.info("Extracting per-cell runoff (vectorised)...")
-        aRunoff_all = aRunoff_source[:, row_idx, col_idx]  # (nday, nCell)
-        aRunoff_all[aRunoff_all == -9999.0] = 0.0
-        del aRunoff_source  # free the large source array
+        for f in file_list:
+            if not os.path.exists(f):
+                raise FileNotFoundError(f"Runoff data file not found: {f}")
 
-        # --- 2e. Compute discharge for every cell ---
-        # Q[t, i] = sum over contributing cells k of (runoff[t,k] * area[k])
-        # Unit conversion: mm/day → m³/s  (÷1000 for mm→m, ÷(3*3600) for day→s)
-        logger.info("Computing discharge for all cells...")
-        aDischarge = np.zeros((nday, nCell), dtype=np.float64)
-        for i in range(nCell):
-            if i % 10000 == 0 and i > 0:
-                logger.info(f"  {i}/{nCell} cells...")
-            contrib = aCellIndex_contribution_all[i]
-            if len(contrib) == 0:
-                continue
-            contrib_arr = np.asarray(contrib, dtype=np.int64)
-            # (nday, K) * (K,) → sum over K → (nday,)
-            aDischarge[:, i] = np.dot(aRunoff_all[:, contrib_arr], aArea_arr[contrib_arr])
+        # Check if first file is NetCDF
+        is_netcdf = False
+        try:
+            import netCDF4 as nc
 
-        aDischarge /= 1000.0 * 3.0 * 3600.0
+            with nc.Dataset(file_list[0], "r") as test_ds:
+                is_netcdf = True
+        except Exception:
+            is_netcdf = False
 
-        # --- 2f. Annual maximum flood (AMF) and 2-year return period ---
-        logger.info("Computing AMF and 2-year flood discharge...")
-        AMF = np.zeros((nyear, nCell), dtype=np.float64)
-        for y in range(nyear):
-            AMF[y] = np.max(aDischarge[y * 365 : (y + 1) * 365], axis=0)
+        if is_netcdf:
+            # -------------------------------------------------------------
+            # NetCDF processing: Annual streaming across files
+            # -------------------------------------------------------------
+            logger.info(f"Opening first NetCDF file to determine spatial domain: {file_list[0]}...")
+            with nc.Dataset(file_list[0], "r") as first_ds:
 
-        aFlood_2yr_out = np.percentile(AMF, 50, axis=0)
+                def _find_var(ds, candidates):
+                    lower_map = {k.lower(): k for k in ds.variables.keys()}
+                    for cand in candidates:
+                        if cand in ds.variables:
+                            return ds.variables[cand]
+                        if cand.lower() in lower_map:
+                            return ds.variables[lower_map[cand.lower()]]
+                    return None
+
+                lat_var = _find_var(
+                    first_ds,
+                    ["lat", "latitude", "LAT", "Latitude", "lat_grid", "nav_lat", "y"],
+                )
+                lon_var = _find_var(
+                    first_ds,
+                    ["lon", "longitude", "LON", "Longitude", "lon_grid", "nav_lon", "x"],
+                )
+
+                if lat_var is None or lon_var is None:
+                    raise ValueError(
+                        f"Could not locate lat/lon coordinates in {file_list[0]}. "
+                        f"Available variables: {list(first_ds.variables.keys())}"
+                    )
+
+                lats_nc = np.asarray(lat_var[:], dtype=np.float64)
+                lons_nc = np.asarray(lon_var[:], dtype=np.float64)
+
+                # Locate runoff variable (target defaults to "totrunoff")
+                var_cands = [
+                    sVariable_runoff,
+                    "totrunoff",
+                    "runoff",
+                    "ro",
+                    "RUNOFF",
+                    "total_runoff",
+                    "q",
+                    "qs",
+                    "qr",
+                    "dis",
+                ]
+                target_var = _find_var(first_ds, var_cands)
+                if target_var is None:
+                    raise KeyError(
+                        f"Runoff variable '{sVariable_runoff}' not found in {file_list[0]}. "
+                        f"Available variables: {list(first_ds.variables.keys())}"
+                    )
+                runoff_var_name = target_var.name
+
+                # Unit detection
+                var_units = getattr(target_var, "units", "") or getattr(target_var, "unit", "")
+                if isinstance(var_units, bytes):
+                    var_units = var_units.decode("utf-8")
+                var_units = str(var_units).strip().lower()
+
+                if "mm/s" in var_units or "kg/m2/s" in var_units or "kg m-2 s-1" in var_units:
+                    unit_conv = 1000.0  # Already per second
+                elif "mm/d" in var_units or "mm/day" in var_units:
+                    unit_conv = 1000.0 * 86400.0
+                elif var_units in ("m/s", "m s-1"):
+                    unit_conv = 1.0
+                else:
+                    unit_conv = 1000.0 * dTime_step_second
+
+                missing_val = getattr(target_var, "_FillValue", None)
+                if missing_val is None:
+                    missing_val = getattr(target_var, "missing_value", None)
+
+            # Spatial mapping (computed once from first file)
+            from scipy.spatial import cKDTree
+
+            mesh_lons = aLongitude_arr.copy()
+            mesh_lats = aLatitude_arr.copy()
+
+            if np.any(lons_nc > 180.0) and np.any(mesh_lons < 0.0):
+                mesh_lons = np.where(mesh_lons < 0.0, mesh_lons + 360.0, mesh_lons)
+            elif np.any(lons_nc < 0.0) and np.any(mesh_lons > 180.0):
+                mesh_lons = np.where(mesh_lons > 180.0, mesh_lons - 360.0, mesh_lons)
+
+            if lats_nc.ndim == 1 and lons_nc.ndim == 1:
+                nrow = len(lats_nc)
+                ncol = len(lons_nc)
+                tree_lon = cKDTree(lons_nc[:, None])
+                _, col_idx = tree_lon.query(mesh_lons[:, None])
+                tree_lat = cKDTree(lats_nc[:, None])
+                _, row_idx = tree_lat.query(mesh_lats[:, None])
+            elif lats_nc.ndim == 2 and lons_nc.ndim == 2:
+                nrow, ncol = lats_nc.shape
+                pts = np.column_stack([lons_nc.ravel(), lats_nc.ravel()])
+                tree_2d = cKDTree(pts)
+                _, flat_idx = tree_2d.query(np.column_stack([mesh_lons, mesh_lats]))
+                row_idx = flat_idx // ncol
+                col_idx = flat_idx % ncol
+            else:
+                raise ValueError(
+                    f"Unsupported coordinate shapes: lats={lats_nc.shape}, lons={lons_nc.shape}"
+                )
+
+            col_idx = np.clip(col_idx, 0, ncol - 1)
+            row_idx = np.clip(row_idx, 0, nrow - 1)
+
+            nfiles = len(file_list)
+            logger.info(
+                f"Processing {nfiles} annual NetCDF file(s) for variable '{runoff_var_name}'..."
+            )
+            amf_list = []
+
+            for f_idx, filepath in enumerate(file_list):
+                logger.info(f"  [{f_idx + 1}/{nfiles}] Reading {os.path.basename(filepath)}...")
+                with nc.Dataset(filepath, "r") as ds_year:
+                    v_year = ds_year.variables[runoff_var_name]
+                    dim_names = [d.lower() for d in v_year.dimensions]
+                    arr = np.asarray(v_year[:])
+                    if np.ma.is_masked(arr):
+                        arr = arr.filled(0.0)
+
+                    if arr.ndim == 3:
+                        if (
+                            len(dim_names) == 3
+                            and dim_names[1] in ("lon", "longitude", "x")
+                            and dim_names[2] in ("lat", "latitude", "y")
+                        ):
+                            raw_data = arr[:, col_idx, row_idx]
+                        else:
+                            raw_data = arr[:, row_idx, col_idx]
+                    elif arr.ndim == 2:
+                        raw_data = arr[np.newaxis, row_idx, col_idx]
+                    else:
+                        raise ValueError(f"Unexpected array shape {arr.shape} in {filepath}")
+
+                    del arr
+
+                    raw_data = np.asarray(raw_data, dtype=np.float64)
+                    if missing_val is not None:
+                        raw_data[raw_data == missing_val] = 0.0
+                    raw_data[raw_data == -9999.0] = 0.0
+                    raw_data[np.isnan(raw_data)] = 0.0
+                    raw_data[raw_data < 0.0] = 0.0
+
+                    ntime_year = raw_data.shape[0]
+                    aDischarge_year = np.zeros((ntime_year, nCell), dtype=np.float64)
+                    for i in range(nCell):
+                        contrib = aCellIndex_contribution_all[i]
+                        if len(contrib) == 0:
+                            continue
+                        contrib_arr = np.asarray(contrib, dtype=np.int64)
+                        aDischarge_year[:, i] = np.dot(
+                            raw_data[:, contrib_arr], aArea_arr[contrib_arr]
+                        )
+
+                    aDischarge_year /= unit_conv
+
+                    steps_per_year = int(round(365.0 * 86400.0 / dTime_step_second))
+                    if steps_per_year <= 0:
+                        steps_per_year = 1
+                    nyear_in_file = ntime_year // steps_per_year
+
+                    if nfiles == 1 and nyear_in_file >= 2:
+                        for y in range(nyear_in_file):
+                            t_start = y * steps_per_year
+                            t_end = (y + 1) * steps_per_year
+                            amf_list.append(np.max(aDischarge_year[t_start:t_end], axis=0))
+                    else:
+                        amf_list.append(np.max(aDischarge_year, axis=0))
+
+                    del raw_data
+                    del aDischarge_year
+
+            AMF = np.array(amf_list)
+            if AMF.shape[0] >= 2:
+                logger.info(f"Computing 2-year flood discharge over {AMF.shape[0]} years...")
+                aFlood_2yr_out = np.percentile(AMF, 50, axis=0)
+            else:
+                logger.info(
+                    f"Runoff dataset has {AMF.shape[0]} year(s). Using maximum discharge over period."
+                )
+                aFlood_2yr_out = AMF[0]
+
+            aFlood_2yr_out = np.maximum(aFlood_2yr_out, 1e-4)
+
+        else:
+            # -------------------------------------------------------------
+            # GDAL Raster path (GeoTIFF, ENVI, etc.)
+            # -------------------------------------------------------------
+            from pyearth.gis.gdal.read.raster.gdal_read_raster_file import (
+                gdal_read_raster_file_multiple_band,
+            )
+
+            raster_file = file_list[0]
+            logger.info(f"Loading runoff raster file: {raster_file}...")
+            raster_dataset = gdal_read_raster_file_multiple_band(raster_file)
+            aRunoff_source = raster_dataset.data  # shape: (nband, nrow, ncol)
+            if aRunoff_source is None:
+                raise RuntimeError(f"Failed to read raster data from {raster_file}")
+
+            ntime, nrow, ncol = aRunoff_source.shape
+            gt = raster_dataset.geotransform
+            if gt is None:
+                raise ValueError(f"Runoff raster {raster_file} has no geotransform metadata.")
+
+            logger.info(
+                f"  Runoff raster loaded: shape=({ntime}, {nrow}, {ncol}), "
+                f"origin=({gt[0]:.4f}, {gt[3]:.4f}), resolution=({gt[1]:.6f}, {gt[5]:.6f})"
+            )
+
+            # Coordinate matching (handles regional and global grids)
+            lons = aLongitude_arr.copy()
+            lats = aLatitude_arr.copy()
+
+            # Handle 0..360 vs -180..180 longitude range differences if present
+            x_min = gt[0]
+            x_max = gt[0] + ncol * gt[1]
+            if x_min >= 0 and np.any(lons < 0) and x_max > 180:
+                lons = np.where(lons < 0, lons + 360.0, lons)
+            elif x_min < 0 and np.any(lons > 180):
+                lons = np.where(lons > 180, lons - 360.0, lons)
+
+            if gt[2] == 0.0 and gt[4] == 0.0:
+                col_idx = np.floor((lons - gt[0]) / gt[1]).astype(np.int32)
+                row_idx = np.floor((lats - gt[3]) / gt[5]).astype(np.int32)
+            else:
+                det = gt[1] * gt[5] - gt[2] * gt[4]
+                dx = lons - gt[0]
+                dy = lats - gt[3]
+                col_idx = np.floor((dx * gt[5] - dy * gt[2]) / det).astype(np.int32)
+                row_idx = np.floor((dy * gt[1] - dx * gt[4]) / det).astype(np.int32)
+
+            # Check bounds
+            y_min = min(gt[3], gt[3] + nrow * gt[5])
+            y_max = max(gt[3], gt[3] + nrow * gt[5])
+            oob = (
+                (lons < min(x_min, x_max))
+                | (lons > max(x_min, x_max))
+                | (lats < y_min)
+                | (lats > y_max)
+            )
+            if np.any(oob):
+                logger.warning(
+                    f"{np.sum(oob)} out of {nCell} cells fall outside the runoff raster extent. "
+                    "Nearest edge cells will be used."
+                )
+
+            col_idx = np.clip(col_idx, 0, ncol - 1)
+            row_idx = np.clip(row_idx, 0, nrow - 1)
+
+            # Extract per-cell runoff in one shot: shape (ntime, nCell)
+            logger.info("Extracting per-cell runoff...")
+            aRunoff_all = aRunoff_source[:, row_idx, col_idx].astype(np.float64)
+            del aRunoff_source  # Free memory
+
+            # Clean missing values
+            missing_val = raster_dataset.missing_value
+            if missing_val is not None:
+                aRunoff_all[aRunoff_all == missing_val] = 0.0
+            aRunoff_all[aRunoff_all == -9999.0] = 0.0
+            aRunoff_all[np.isnan(aRunoff_all)] = 0.0
+            aRunoff_all[aRunoff_all < 0.0] = 0.0
+
+            # Compute discharge for every cell:
+            # Q[t, i] = sum over contributing cells k of (runoff[t, k] * area[k])
+            # Unit conversion: mm / timestep -> m³/s
+            logger.info("Computing discharge for all cells...")
+            aDischarge = np.zeros((ntime, nCell), dtype=np.float64)
+            for i in range(nCell):
+                if i % 10000 == 0 and i > 0:
+                    logger.info(f"  {i}/{nCell} cells...")
+                contrib = aCellIndex_contribution_all[i]
+                if len(contrib) == 0:
+                    continue
+                contrib_arr = np.asarray(contrib, dtype=np.int64)
+                aDischarge[:, i] = np.dot(aRunoff_all[:, contrib_arr], aArea_arr[contrib_arr])
+
+            aDischarge /= 1000.0 * dTime_step_second
+
+            # Annual maximum flood (AMF) and 2-year return period
+            steps_per_year = int(round(365.0 * 86400.0 / dTime_step_second))
+            if steps_per_year <= 0:
+                steps_per_year = 1
+            nyear = ntime // steps_per_year
+
+            if nyear >= 2:
+                logger.info(f"Computing AMF and 2-year flood discharge over {nyear} years...")
+                AMF = np.zeros((nyear, nCell), dtype=np.float64)
+                for y in range(nyear):
+                    t_start = y * steps_per_year
+                    t_end = (y + 1) * steps_per_year
+                    AMF[y] = np.max(aDischarge[t_start:t_end], axis=0)
+                aFlood_2yr_out = np.percentile(AMF, 50, axis=0)
+            else:
+                logger.info(
+                    f"Runoff dataset has {ntime} time steps ({nyear} full year(s)). "
+                    "Using maximum discharge over the available period."
+                )
+                aFlood_2yr_out = np.max(aDischarge, axis=0)
+
+            aFlood_2yr_out = np.maximum(aFlood_2yr_out, 1e-4)
 
     else:
         # ------------------------------------------------------------------

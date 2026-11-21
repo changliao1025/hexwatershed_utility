@@ -44,11 +44,13 @@ except ImportError:
     _HAS_PYESM = False
 
 try:
-    from osgeo import gdal
+    from osgeo import gdal, ogr, osr
 
     _HAS_GDAL = True
 except ImportError:
     _HAS_GDAL = False
+
+from scipy.spatial import cKDTree
 
 try:
     from pyearth.gis.gdal.read.raster.gdal_read_geotiff_file import gdal_read_geotiff_file
@@ -83,6 +85,10 @@ class FlowRoutingResult(dict):
     @property
     def binary_dir(self) -> Optional[str]:
         return self.get("binary_dir")
+
+    @property
+    def flow_direction_file(self) -> Optional[str]:
+        return self.get("flow_direction_file")
 
     @property
     def target_model(self) -> str:
@@ -222,6 +228,41 @@ def condition_dem_elevations(
     return elev
 
 
+try:
+    from pyearth.gis.geometry.calculate_distance_based_on_longitude_latitude import (
+        calculate_distance_based_on_longitude_latitude,
+    )
+
+    _HAS_PYEARTH_DIST = True
+except ImportError:
+    _HAS_PYEARTH_DIST = False
+
+
+def calculate_reach_length_great_circle(
+    lon1: Union[float, np.ndarray],
+    lat1: Union[float, np.ndarray],
+    lon2: Union[float, np.ndarray],
+    lat2: Union[float, np.ndarray],
+) -> np.ndarray:
+    """
+    Calculate great-circle reach distance in meters between coordinates using pyearth.
+    """
+    if _HAS_PYEARTH_DIST:
+        d = calculate_distance_based_on_longitude_latitude(lon1, lat1, lon2, lat2)
+        return np.asarray(d, dtype=np.float32)
+
+    # Pure NumPy fallback
+    R = 6378137.0
+    phi1 = np.radians(lat1)
+    phi2 = np.radians(lat2)
+    dphi = np.radians(lat2 - lat1)
+    dlam = np.radians(lon2 - lon1)
+    a = np.sin(dphi / 2.0) ** 2 + np.cos(phi1) * np.cos(phi2) * np.sin(dlam / 2.0) ** 2
+    a = np.clip(a, 0.0, 1.0)
+    c = 2.0 * np.arctan2(np.sqrt(a), np.sqrt(1.0 - a))
+    return (R * c).astype(np.float32)
+
+
 def recalculate_channel_slope(
     aElevation: np.ndarray,
     aDnIdx: np.ndarray,
@@ -253,6 +294,7 @@ def load_flow_routing_config(
     """
     Load and normalize YAML configuration for 1D flow routing parameter preparation.
     """
+    base_dir: Optional[str] = None
     if isinstance(yaml_source, dict):
         raw_cfg = yaml_source
     else:
@@ -263,6 +305,7 @@ def load_flow_routing_config(
         yaml_path = str(yaml_source)
         if not os.path.isabs(yaml_path):
             yaml_path = os.path.abspath(yaml_path)
+        base_dir = os.path.dirname(yaml_path)
         with open(yaml_path, encoding="utf-8") as fp:
             raw_cfg = yaml.safe_load(fp) or {}
 
@@ -290,6 +333,109 @@ def load_flow_routing_config(
         or raw_cfg.get("slope_geotiff")
         or raw_cfg.get("sFilename_slope")
     )
+
+    # Flow direction vector configuration
+    flow_dir_raw = (
+        input_sec.get("hexwatershed_flow_direction_geojson")
+        or input_sec.get("flow_direction_geojson")
+        or input_sec.get("flow_direction_vector")
+        or raw_cfg.get("hexwatershed_flow_direction_geojson")
+        or raw_cfg.get("flow_direction_geojson")
+        or raw_cfg.get("flow_direction_vector")
+        or raw_cfg.get("sFilename_flow_direction_in")
+    )
+    if flow_dir_raw is not None and base_dir is not None and not os.path.isabs(flow_dir_raw):
+        flow_dir_raw = os.path.normpath(os.path.join(base_dir, flow_dir_raw))
+    cfg["flow_direction_geojson"] = flow_dir_raw
+    cfg["flow_direction_in"] = flow_dir_raw
+
+    flow_dir_out_raw = (
+        output_sec.get("flow_direction_geojson")
+        or output_sec.get("flow_direction_parameter_geojson")
+        or output_sec.get("flow_direction_out")
+        or raw_cfg.get("flow_direction_parameter_geojson")
+        or raw_cfg.get("flow_direction_out")
+        or raw_cfg.get("sFilename_flow_direction_out")
+    )
+    if (
+        flow_dir_out_raw is not None
+        and base_dir is not None
+        and not os.path.isabs(flow_dir_out_raw)
+    ):
+        flow_dir_out_raw = os.path.normpath(os.path.join(base_dir, flow_dir_out_raw))
+    cfg["flow_direction_out"] = flow_dir_out_raw
+
+    # Mesh polygon vector configuration
+    mesh_poly_raw = (
+        input_sec.get("hexwatershed_mesh_geojson")
+        or input_sec.get("mesh_polygon_geojson")
+        or input_sec.get("hexwatershed_variable_polygon_geojson")
+        or input_sec.get("variable_polygon_geojson")
+        or input_sec.get("mesh_polygon")
+        or raw_cfg.get("hexwatershed_mesh_geojson")
+        or raw_cfg.get("mesh_polygon_geojson")
+        or raw_cfg.get("hexwatershed_variable_polygon_geojson")
+        or raw_cfg.get("variable_polygon_geojson")
+        or raw_cfg.get("sFilename_mesh_polygon_in")
+    )
+    if mesh_poly_raw is not None and base_dir is not None and not os.path.isabs(mesh_poly_raw):
+        mesh_poly_raw = os.path.normpath(os.path.join(base_dir, mesh_poly_raw))
+    cfg["hexwatershed_mesh_geojson"] = mesh_poly_raw
+    cfg["mesh_polygon_geojson"] = mesh_poly_raw
+    cfg["mesh_polygon_in"] = mesh_poly_raw
+
+    # Runoff data configuration
+    runoff_raw = (
+        input_sec.get("runoff_files")
+        or input_sec.get("runoff_file")
+        or input_sec.get("runoff_nc")
+        or raw_cfg.get("runoff_files")
+        or raw_cfg.get("runoff_file")
+        or raw_cfg.get("sFilename_runoff")
+    )
+    if runoff_raw is not None and base_dir is not None:
+        if isinstance(runoff_raw, str):
+            if not os.path.isabs(runoff_raw) and not any(c in runoff_raw for c in ["*", "?", "["]):
+                runoff_raw = os.path.normpath(os.path.join(base_dir, runoff_raw))
+        elif isinstance(runoff_raw, (list, tuple)):
+            runoff_raw = [
+                (
+                    os.path.normpath(os.path.join(base_dir, f))
+                    if isinstance(f, str)
+                    and not os.path.isabs(f)
+                    and not any(c in f for c in ["*", "?", "["])
+                    else f
+                )
+                for f in runoff_raw
+            ]
+
+    cfg["runoff_files"] = runoff_raw
+    cfg["runoff_file"] = runoff_raw
+
+    cfg["variable_runoff"] = (
+        input_sec.get("variable_runoff")
+        or param_sec.get("variable_runoff")
+        or raw_cfg.get("variable_runoff")
+        or raw_cfg.get("sVariable_runoff")
+        or "totrunoff"
+    )
+    fr = (
+        param_sec.get("flag_read_runoff")
+        or input_sec.get("flag_read_runoff")
+        or raw_cfg.get("flag_read_runoff")
+        or raw_cfg.get("iFlag_read_runoff")
+    )
+    if fr is not None:
+        cfg["flag_read_runoff"] = int(fr)
+
+    ts = (
+        param_sec.get("time_step_second")
+        or input_sec.get("time_step_second")
+        or raw_cfg.get("time_step_second")
+        or raw_cfg.get("dTime_step_second")
+    )
+    if ts is not None:
+        cfg["time_step_second"] = float(ts)
 
     cfg["target_model"] = (
         output_sec.get("target_model")
@@ -450,7 +596,8 @@ def export_binary_vectors(
         fp.write(f"NORTH     {float(np.max(aLat)):.6f}\n")
 
     # For binary next_cell, export primary downstream ID vector
-    primary_dn = data["dnID"]
+    down_arr = data["downIDs"]
+    primary_dn = down_arr[:, 0] if down_arr.ndim == 2 else down_arr
     primary_dn.astype(np.int32).tofile(os.path.join(sOutputDir_binary, "next_cell.bin"))
     data["rivlen"].astype(np.float32).tofile(os.path.join(sOutputDir_binary, "rivlen.bin"))
     data["rivwth"].astype(np.float32).tofile(os.path.join(sOutputDir_binary, "rivwth.bin"))
@@ -506,23 +653,10 @@ def export_default_routing_netcdf(
                 "Downstream target cell IDs with bifurcation support (-9999 for outlet/ocean)"
             )
             v_down[:] = data["downIDs"]
-
-            # Retain 1D alias for primary downstream connection
-            v_dnid = ds_out.createVariable("dnID", "i4", ("gridcell",), fill_value=-9999)
-            v_dnid.long_name = "Primary downstream target cell ID (alias)"
-            v_dnid[:] = data["dnID"]
         else:
             v_down = ds_out.createVariable("downIDs", "i4", ("gridcell",), fill_value=-9999)
             v_down.long_name = "Downstream target cell IDs (-9999 for outlet/ocean)"
             v_down[:] = data["downIDs"]
-
-            v_dnid = ds_out.createVariable("dnID", "i4", ("gridcell",), fill_value=-9999)
-            v_dnid.long_name = "Downstream target cell ID (alias)"
-            v_dnid[:] = data["downIDs"]
-
-        v_next = ds_out.createVariable("next_cell", "i4", ("gridcell",), fill_value=-9999)
-        v_next.long_name = "Downstream primary cell pointer (CaMa-Flood alias)"
-        v_next[:] = data["dnID"]
 
         # 2. Coordinates
         v_lon = ds_out.createVariable("lon", "f4", ("gridcell",))
@@ -678,9 +812,22 @@ def export_default_routing_netcdf(
 
         # 6. Floodplain profile
         if nFlood_levels > 0 and "fldhgt" in data:
+            v_nlev = ds_out.createVariable("nlev", "i4", ("nlev",))
+            v_nlev.long_name = "Flood stage elevation profile level index (1-based)"
+            v_nlev[:] = np.arange(1, nFlood_levels + 1, dtype=np.int32)
+
+            v_prof = ds_out.createVariable(
+                "elevation_profile", "f4", ("nlev", "gridcell"), fill_value=-9999.0
+            )
+            v_prof.units = "m"
+            v_prof.long_name = "Sub-grid floodplain elevation profile quantiles"
+            v_prof[:] = data["fldhgt"]
+
             v_fld = ds_out.createVariable("fldhgt", "f4", ("nlev", "gridcell"), fill_value=-9999.0)
             v_fld.units = "m"
-            v_fld.long_name = "Sub-grid floodplain elevation profile above channel bed"
+            v_fld.long_name = (
+                "Sub-grid floodplain elevation profile above channel bed (CaMa-Flood alias)"
+            )
             v_fld[:] = data["fldhgt"]
 
         ds_out.title = "Standard 1D Flow Routing Parameters"
@@ -773,27 +920,44 @@ def export_mosart_routing_netcdf(
             )
             pVar[:] = var_data
 
-        # Write downIDs (and dnID alias) with downstream dimension support
+        # Write downIDs with downstream dimension support
         if max_downstream > 1:
             v_down = ds_out.createVariable(
                 "downIDs", "i4", ("gridcell", "downstream"), fill_value=-9999
             )
             v_down.long_name = "Downstream target cell IDs with bifurcation support"
             v_down[:] = data["downIDs"]
-
-            v_dnid = ds_out.createVariable(
-                "dnID", "i4", ("gridcell", "downstream"), fill_value=-9999
-            )
-            v_dnid.long_name = "MOSART bifurcation downstream target cell IDs"
-            v_dnid[:] = data["downIDs"]
         else:
             v_down = ds_out.createVariable("downIDs", "i4", ("gridcell",), fill_value=-9999)
             v_down.long_name = "Downstream target cell IDs"
             v_down[:] = data["downIDs"]
 
-            v_dnid = ds_out.createVariable("dnID", "i4", ("gridcell",), fill_value=-9999)
-            v_dnid.long_name = "MOSART downstream target cell IDs"
-            v_dnid[:] = data["downIDs"]
+        # Channel bed / ground elevation
+        if "elevtn" in data:
+            v_elev = ds_out.createVariable("elevtn", "f4", ("gridcell",), fill_value=-9999.0)
+            v_elev.units = "m"
+            v_elev.long_name = "River bed / ground elevation"
+            v_elev[:] = data["elevtn"]
+
+        # Sub-grid floodplain elevation profile
+        nFlood_levels = data.get("nFlood_levels", 10)
+        if nFlood_levels > 0 and "fldhgt" in data:
+            ds_out.createDimension("nlev", nFlood_levels)
+            v_nlev = ds_out.createVariable("nlev", "i4", ("nlev",))
+            v_nlev.long_name = "Flood stage elevation profile level index (1-based)"
+            v_nlev[:] = np.arange(1, nFlood_levels + 1, dtype=np.int32)
+
+            v_prof = ds_out.createVariable(
+                "elevation_profile", "f4", ("nlev", "gridcell"), fill_value=-9999.0
+            )
+            v_prof.units = "m"
+            v_prof.long_name = "Sub-grid floodplain elevation profile quantiles"
+            v_prof[:] = data["fldhgt"]
+
+            v_fld = ds_out.createVariable("fldhgt", "f4", ("nlev", "gridcell"), fill_value=-9999.0)
+            v_fld.units = "m"
+            v_fld.long_name = "Sub-grid floodplain elevation profile (CaMa-Flood alias)"
+            v_fld[:] = data["fldhgt"]
 
         ds_out.title = "MOSART Unstructured Mesh River Parameter File"
         ds_out.source = "Generated from HexWatershed output JSON"
@@ -836,22 +1000,10 @@ def export_cama_routing_netcdf(
             )
             var_down.long_name = "Downstream target cell IDs with bifurcation support"
             var_down[:] = data["downIDs"]
-
-            var_dnid = ds_out.createVariable("dnID", "i4", ("gridcell",), fill_value=-9999)
-            var_dnid.long_name = "Primary downstream target cell ID (-9999 for ocean/outlet)"
-            var_dnid[:] = data["dnID"]
         else:
             var_down = ds_out.createVariable("downIDs", "i4", ("gridcell",), fill_value=-9999)
             var_down.long_name = "Downstream target cell IDs"
             var_down[:] = data["downIDs"]
-
-            var_dnid = ds_out.createVariable("dnID", "i4", ("gridcell",), fill_value=-9999)
-            var_dnid.long_name = "Downstream target cell ID (-9999 for ocean/outlet)"
-            var_dnid[:] = data["downIDs"]
-
-        var_next = ds_out.createVariable("next_cell", "i4", ("gridcell",), fill_value=-9999)
-        var_next.long_name = "Downstream primary cell ID (CaMa-Flood vector pointer)"
-        var_next[:] = data["dnID"]
 
         var_lon = ds_out.createVariable("lon", "f4", ("gridcell",))
         var_lon.units = "degrees_east"
@@ -943,16 +1095,204 @@ def export_cama_routing_netcdf(
         var_domfrac = ds_out.createVariable("domainfrac", "f4", ("gridcell",))
         var_domfrac[:] = data["domainfrac"]
 
-        var_fldhgt = ds_out.createVariable("fldhgt", "f4", ("nlev", "gridcell"), fill_value=-9999.0)
-        var_fldhgt.units = "m"
-        var_fldhgt.long_name = "Sub-grid floodplain elevation profile above channel bed"
-        var_fldhgt[:] = data["fldhgt"]
+        if nFlood_levels > 0 and "fldhgt" in data:
+            var_nlev = ds_out.createVariable("nlev", "i4", ("nlev",))
+            var_nlev.long_name = "Flood stage elevation profile level index (1-based)"
+            var_nlev[:] = np.arange(1, nFlood_levels + 1, dtype=np.int32)
+
+            var_prof = ds_out.createVariable(
+                "elevation_profile", "f4", ("nlev", "gridcell"), fill_value=-9999.0
+            )
+            var_prof.units = "m"
+            var_prof.long_name = "Sub-grid floodplain elevation profile quantiles"
+            var_prof[:] = data["fldhgt"]
+
+            var_fldhgt = ds_out.createVariable(
+                "fldhgt", "f4", ("nlev", "gridcell"), fill_value=-9999.0
+            )
+            var_fldhgt.units = "m"
+            var_fldhgt.long_name = "Sub-grid floodplain elevation profile above channel bed"
+            var_fldhgt[:] = data["fldhgt"]
 
         ds_out.title = "CaMa-Flood Unstructured MPAS Mesh River Parameter File"
         ds_out.source = "Generated from HexWatershed output JSON"
         ds_out.Conventions = "CF-1.6"
 
     return sFilename_out
+
+
+def export_flow_direction_with_routing_parameters(
+    sFilename_flow_direction_in: str,
+    sFilename_flow_direction_out: str,
+    data: Dict[str, Any],
+) -> str:
+    """
+    Attach 1D flow routing parameters as attributes to a flow direction vector file.
+
+    Parameters
+    ----------
+    sFilename_flow_direction_in : str
+        Path to input flow direction vector (e.g. flow_direction.geojson).
+    sFilename_flow_direction_out : str
+        Target output vector path (e.g. flow_direction_parameter.geojson).
+    data : dict
+        Flow routing parameters dictionary containing geometry and topology.
+
+    Returns
+    -------
+    str
+        Path to output vector file.
+    """
+    if not os.path.exists(sFilename_flow_direction_in):
+        raise FileNotFoundError(
+            f"Input flow direction vector not found: {sFilename_flow_direction_in}"
+        )
+
+    out_dir = os.path.dirname(sFilename_flow_direction_out)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    if os.path.exists(sFilename_flow_direction_out):
+        try:
+            os.remove(sFilename_flow_direction_out)
+        except OSError:
+            pass
+
+    in_ds = ogr.Open(sFilename_flow_direction_in, 0)
+    if in_ds is None:
+        raise RuntimeError(f"Could not open vector file: {sFilename_flow_direction_in}")
+
+    in_layer = in_ds.GetLayer(0)
+    srs = in_layer.GetSpatialRef()
+    geom_type = in_layer.GetGeomType()
+    in_defn = in_layer.GetLayerDefn()
+    n_features = in_layer.GetFeatureCount()
+
+    ext = os.path.splitext(sFilename_flow_direction_out)[1].lower()
+    if ext in (".gpkg",):
+        driver_name = "GPKG"
+    elif ext in (".shp",):
+        driver_name = "ESRI Shapefile"
+    else:
+        driver_name = "GeoJSON"
+
+    driver = ogr.GetDriverByName(driver_name)
+    if driver is None:
+        driver = ogr.GetDriverByName("GeoJSON")
+
+    out_ds = driver.CreateDataSource(sFilename_flow_direction_out)
+    if out_ds is None:
+        raise RuntimeError(f"Could not create output vector file: {sFilename_flow_direction_out}")
+
+    out_layer = out_ds.CreateLayer("flow_direction", srs, geom_type=geom_type)
+
+    # 1. Copy existing fields from input
+    existing_fields = set()
+    for i in range(in_defn.GetFieldCount()):
+        f_defn = in_defn.GetFieldDefn(i)
+        existing_fields.add(f_defn.GetName().lower())
+        out_layer.CreateField(f_defn)
+
+    # 2. Add new hydraulic routing parameter fields
+    new_fields = [
+        ("cell_id", ogr.OFTInteger64),
+        ("id", ogr.OFTInteger),
+        ("down_id", ogr.OFTInteger),
+        ("rivlen", ogr.OFTReal),
+        ("rivslp", ogr.OFTReal),
+        ("elevtn", ogr.OFTReal),
+        ("w_bkf", ogr.OFTReal),
+        ("w_bed", ogr.OFTReal),
+        ("d_bkf", ogr.OFTReal),
+        ("z_slope", ogr.OFTReal),
+        ("w_fld", ogr.OFTReal),
+        ("uparea", ogr.OFTReal),
+        ("ctharea", ogr.OFTReal),
+        ("man_river", ogr.OFTReal),
+        ("man_flood", ogr.OFTReal),
+    ]
+    for fname, ftype in new_fields:
+        if fname.lower() not in existing_fields:
+            fld = ogr.FieldDefn(fname, ftype)
+            if ftype == ogr.OFTReal:
+                fld.SetPrecision(6)
+            out_layer.CreateField(fld)
+
+    out_defn = out_layer.GetLayerDefn()
+
+    # 3. Build spatial KDTree of cell centers
+    cell_lons = np.asarray(data["lon"], dtype=np.float64)
+    cell_lats = np.asarray(data["lat"], dtype=np.float64)
+    tree = cKDTree(np.column_stack([cell_lons, cell_lats]))
+
+    down_arr = data["downIDs"]
+    primary_down = down_arr[:, 0] if down_arr.ndim == 2 else down_arr
+
+    # 4. Stream features and populate fields
+    in_layer.ResetReading()
+    feat = in_layer.GetNextFeature()
+    n_processed = 0
+
+    while feat is not None:
+        geom = feat.GetGeometryRef()
+        if geom is None:
+            feat = in_layer.GetNextFeature()
+            continue
+
+        # Get start point of flowline
+        pt0_x = geom.GetX(0)
+        pt0_y = geom.GetY(0)
+        _, cell_idx = tree.query([pt0_x, pt0_y])
+
+        out_feat = ogr.Feature(out_defn)
+        out_feat.SetGeometry(geom.Clone())
+
+        # Copy existing fields
+        for i in range(in_defn.GetFieldCount()):
+            out_feat.SetField(i, feat.GetField(i))
+
+        # Set new fields
+        out_feat.SetField("cell_id", int(data["CellID"][cell_idx]))
+        out_feat.SetField("id", int(data["ID"][cell_idx]))
+        out_feat.SetField("down_id", int(primary_down[cell_idx]))
+        out_feat.SetField("rivlen", float(data["rivlen"][cell_idx]))
+        out_feat.SetField("rivslp", float(data["rivslp"][cell_idx]))
+        out_feat.SetField("elevtn", float(data["elevtn"][cell_idx]))
+        out_feat.SetField("w_bkf", float(data["rivwth"][cell_idx]))
+        out_feat.SetField("w_bed", float(data["rivwth_bed"][cell_idx]))
+        out_feat.SetField("d_bkf", float(data["rivhgt"][cell_idx]))
+        out_feat.SetField("z_slope", float(data["channel_side_slope"][cell_idx]))
+        out_feat.SetField("w_fld", float(data["floodplain_width"][cell_idx]))
+        out_feat.SetField("uparea", float(data["uparea"][cell_idx]))
+        out_feat.SetField("ctharea", float(data["ctharea"][cell_idx]))
+        out_feat.SetField("man_river", float(data["manriver"][cell_idx]))
+        out_feat.SetField("man_flood", float(data["manflood"][cell_idx]))
+
+        out_layer.CreateFeature(out_feat)
+        out_feat = None
+        n_processed += 1
+        feat = in_layer.GetNextFeature()
+
+    in_ds = None
+    out_layer = None
+    out_ds = None
+
+    logger.info(
+        f"Successfully exported {n_processed}/{n_features} flow direction features "
+        f"with routing parameters to {sFilename_flow_direction_out}"
+    )
+
+    # Optional: also export GeoParquet format via pyearth if available
+    if sFilename_flow_direction_out.endswith(".geojson"):
+        parquet_out = sFilename_flow_direction_out[:-8] + ".parquet"
+        try:
+            from pyearth.toolbox.conversion.convert_vector_format import convert_vector_format
+
+            convert_vector_format(sFilename_flow_direction_out, parquet_out)
+            logger.info(f"Also exported GeoParquet: {parquet_out}")
+        except Exception as e:
+            logger.debug(f"GeoParquet conversion skipped: {e}")
+
+    return sFilename_flow_direction_out
 
 
 def prepare_1d_flow_routing_parameters(
@@ -982,6 +1322,13 @@ def prepare_1d_flow_routing_parameters(
     bExport_binary: bool = False,
     sOutputDir_binary: Optional[str] = None,
     custom_processor: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
+    sFilename_runoff: Union[str, Sequence[str], None] = None,
+    sVariable_runoff: Optional[str] = None,
+    iFlag_read_runoff: Optional[int] = None,
+    dTime_step_second: Optional[float] = None,
+    sFilename_mesh_polygon_in: Optional[str] = None,
+    sFilename_flow_direction_in: Optional[str] = None,
+    sFilename_flow_direction_out: Optional[str] = None,
     **kwargs,
 ) -> FlowRoutingResult:
     """
@@ -1108,6 +1455,15 @@ def prepare_1d_flow_routing_parameters(
         param_template = os.path.abspath(param_template)
 
     dem_in = sFilename_dem if sFilename_dem is not None else merged_cfg.get("dem_geotiff")
+    mesh_poly_in = (
+        sFilename_mesh_polygon_in
+        if sFilename_mesh_polygon_in is not None
+        else merged_cfg.get("hexwatershed_mesh_geojson")
+        or merged_cfg.get("mesh_polygon_geojson")
+        or merged_cfg.get("mesh_polygon_in")
+    )
+    if mesh_poly_in and not os.path.isabs(mesh_poly_in):
+        mesh_poly_in = os.path.abspath(mesh_poly_in)
     slope_in = sFilename_slope if sFilename_slope is not None else merged_cfg.get("slope_geotiff")
     recalc_slope = bRecalculate_slope or merged_cfg.get("recalculate_slope", False)
     cond_dem = bCondition_dem or merged_cfg.get("condition_dem", False)
@@ -1257,10 +1613,9 @@ def prepare_1d_flow_routing_parameters(
         for i, d_list in enumerate(mapped_down_list):
             for j, val in enumerate(d_list[:max_downstream]):
                 aDownIDs_arr[i, j] = val
-        aDnID_primary = aDownIDs_arr[:, 0]
+
     else:
         aDownIDs_arr = np.array([d[0] for d in mapped_down_list], dtype=np.int32)
-        aDnID_primary = aDownIDs_arr
 
     # Primary downstream index for topological sorting & slope calculations
     aDnIdx_primary = np.array(
@@ -1271,14 +1626,84 @@ def prepare_1d_flow_routing_parameters(
         dtype=np.int32,
     )
 
+    # Fall back to great-circle reach lengths via pyearth if flowline lengths are non-positive
+    zero_len_mask = aFlowline_length_arr <= 0.0
+    if np.any(zero_len_mask):
+        n_zero = int(np.sum(zero_len_mask))
+        logger.warning(
+            f"Detected {n_zero}/{ncell} cells with non-positive flowline length (rivlen <= 0). "
+            f"Computing great-circle reach distances via pyearth."
+        )
+        has_dn = (aDnIdx_primary != -1) & zero_len_mask
+        if np.any(has_dn):
+            dn_indices = aDnIdx_primary[has_dn]
+            calc_dists = calculate_reach_length_great_circle(
+                aLongitude_arr[has_dn],
+                aLatitude_arr[has_dn],
+                aLongitude_arr[dn_indices],
+                aLatitude_arr[dn_indices],
+            )
+            aFlowline_length_arr[has_dn] = np.maximum(calc_dists, 1.0)
+
+        # For outlet cells or cells without valid downstream, estimate from cell area
+        no_dn = zero_len_mask & (~has_dn)
+        if np.any(no_dn):
+            est_len = np.sqrt(np.maximum(aArea_arr[no_dn], 1.0)).astype(np.float32)
+            aFlowline_length_arr[no_dn] = est_len
+
+        aGxr_arr = (aFlowline_length_arr / np.maximum(aArea_arr, 1.0)).astype(np.float32)
+    else:
+        aGxr_arr = np.array(aGxr, dtype=np.float32)
+
     # 4. Optional Advanced DEM Processing
+    clipped_pixels_dict: Dict[int, np.ndarray] = {}
     if dem_in is not None:
         dem_files = [dem_in] if isinstance(dem_in, str) else list(dem_in)
-        logger.info(f"Sampling external DEM from {len(dem_files)} raster file(s)...")
-        sampled_dem, dem_valid = sample_dem_at_points(aLongitude_arr, aLatitude_arr, dem_files)
-        if np.any(dem_valid):
-            aElevation_arr[dem_valid] = sampled_dem[dem_valid]
-            logger.info(f"Successfully sampled DEM for {np.sum(dem_valid)}/{ncell} cells.")
+        if mesh_poly_in and os.path.exists(mesh_poly_in):
+            logger.info(
+                f"Extracting sub-grid DEM raster pixels for mesh polygons using URaster: {mesh_poly_in}..."
+            )
+            try:
+                from uraster import URaster
+
+                pRaster = URaster(
+                    {
+                        "sFilename_source_mesh": mesh_poly_in,
+                        "aFilename_source_raster": dem_files,
+                        "sField_unique_id": "cellid",
+                    }
+                )
+                raw_extracted = pRaster.extract_raster_data()
+                clipped_pixels_dict = {
+                    int(k): v
+                    for k, v in raw_extracted.items()
+                    if str(k).lstrip("-").isdigit() or isinstance(k, (int, np.integer))
+                }
+                logger.info(
+                    f"Successfully extracted sub-grid DEM pixels for {len(clipped_pixels_dict)} cells via URaster."
+                )
+            except Exception as e:
+                logger.warning(
+                    f"URaster extraction failed ({e}); falling back to point DEM sampling."
+                )
+                clipped_pixels_dict = {}
+
+        if not clipped_pixels_dict:
+            logger.info(f"Sampling external DEM from {len(dem_files)} raster file(s)...")
+            sampled_dem, dem_valid = sample_dem_at_points(aLongitude_arr, aLatitude_arr, dem_files)
+            if np.any(dem_valid):
+                aElevation_arr[dem_valid] = sampled_dem[dem_valid]
+                logger.info(f"Successfully sampled DEM for {np.sum(dem_valid)}/{ncell} cells.")
+        else:
+            updated_count = 0
+            for i, cid in enumerate(aCellID_arr):
+                pixels = clipped_pixels_dict.get(int(cid))
+                if pixels is not None and len(pixels) > 0:
+                    aElevation_arr[i] = float(np.mean(pixels))
+                    updated_count += 1
+            logger.info(
+                f"Updated cell bed elevations from zonal DEM means for {updated_count}/{ncell} cells."
+            )
 
     if cond_dem:
         logger.info("Applying hydrological downhill conditioning to bed elevations...")
@@ -1297,6 +1722,34 @@ def prepare_1d_flow_routing_parameters(
         )
 
     # 6. Channel Bankfull Hydraulic Geometry (Width, Depth)
+    runoff_in = (
+        sFilename_runoff
+        if sFilename_runoff is not None
+        else kwargs.get("sFilename_runoff")
+        or merged_cfg.get("runoff_files")
+        or merged_cfg.get("runoff_file")
+        or merged_cfg.get("runoff_nc")
+    )
+    runoff_var = (
+        sVariable_runoff
+        if sVariable_runoff is not None
+        else kwargs.get("sVariable_runoff") or merged_cfg.get("variable_runoff", "totrunoff")
+    )
+    flag_read_runoff = (
+        iFlag_read_runoff if iFlag_read_runoff is not None else kwargs.get("iFlag_read_runoff")
+    )
+    if flag_read_runoff is None:
+        flag_cfg = merged_cfg.get("flag_read_runoff")
+        flag_read_runoff = (
+            int(flag_cfg) if flag_cfg is not None else (1 if runoff_in is not None else 0)
+        )
+    dt_step = (
+        dTime_step_second if dTime_step_second is not None else kwargs.get("dTime_step_second")
+    )
+    if dt_step is None:
+        dt_cfg = merged_cfg.get("time_step_second")
+        dt_step = float(dt_cfg) if dt_cfg is not None else 3.0 * 3600.0
+
     aCellID_downslope_arr = np.array(primary_down_cellid, dtype=np.int64)
     aRwid, aRdep, _ = get_geometry(
         aLongitude_arr,
@@ -1306,6 +1759,10 @@ def prepare_1d_flow_routing_parameters(
         aArea_arr,
         pWidth_in=p_width,
         pDepth_in=p_depth,
+        iFlag_read_runoff=flag_read_runoff,
+        sFilename_runoff=runoff_in,
+        sVariable_runoff=runoff_var,
+        dTime_step_second=dt_step,
     )
 
     aRwid_arr = np.array(aRwid, dtype=np.float32)
@@ -1341,9 +1798,17 @@ def prepare_1d_flow_routing_parameters(
     # 8. Sub-grid floodplain elevation profile
     aFldHgt = np.zeros((n_flood, ncell), dtype=np.float32)
     if n_flood > 0:
-        for lev in range(n_flood):
-            frac = float(lev + 1) / float(n_flood)
-            aFldHgt[lev, :] = aRdep_arr * (1.0 + 0.5 * (frac**1.2))
+        fracs = (np.arange(n_flood, dtype=np.float64) + 1.0) / float(n_flood)
+        for i in range(ncell):
+            cid = int(aCellID_arr[i])
+            pixels = clipped_pixels_dict.get(cid) if clipped_pixels_dict else None
+            if pixels is not None and len(pixels) > 0:
+                # Absolute elevation quantiles as preferred
+                aFldHgt[:, i] = np.quantile(pixels, fracs)
+            else:
+                for lev in range(n_flood):
+                    frac = float(lev + 1) / float(n_flood)
+                    aFldHgt[lev, i] = aRdep_arr[i] * (1.0 + 0.5 * (frac**1.2))
 
     # Assemble complete data dictionary
     data_dict: Dict[str, Any] = {
@@ -1353,8 +1818,6 @@ def prepare_1d_flow_routing_parameters(
         "ID": aID_arr,
         "CellID": aCellID_arr,
         "downIDs": aDownIDs_arr,
-        "dnID": aDnID_primary,
-        "next_cell": aDnID_primary,
         "lon": aLongitude_arr.astype(np.float32),
         "lat": aLatitude_arr.astype(np.float32),
         "elevtn": aElevation_arr,
@@ -1370,7 +1833,7 @@ def prepare_1d_flow_routing_parameters(
         "rivslp": aSlope_arr,
         "ctharea": aArea_arr.astype(np.float32),
         "uparea": np.array(aDrainage, dtype=np.float32),
-        "gxr": np.array(aGxr, dtype=np.float32),
+        "gxr": aGxr_arr,
         "domainfrac": np.array(aDomainfrac, dtype=np.float32),
         "manriver": np.full(ncell, man_riv, dtype=np.float32),
         "manflood": np.full(ncell, man_fld, dtype=np.float32),
@@ -1419,11 +1882,33 @@ def prepare_1d_flow_routing_parameters(
     if export_bin and bin_dir is not None:
         b_out = export_binary_vectors(bin_dir, data_dict)
 
+    # 12. Optional Flow Direction Vector with attached routing parameters
+    flow_dir_file = None
+    flow_dir_in = (
+        sFilename_flow_direction_in
+        or kwargs.get("sFilename_flow_direction_in")
+        or merged_cfg.get("flow_direction_geojson")
+    )
+    flow_dir_out = (
+        sFilename_flow_direction_out
+        or kwargs.get("sFilename_flow_direction_out")
+        or merged_cfg.get("flow_direction_out")
+    )
+    if flow_dir_in:
+        if not flow_dir_out:
+            target_dir = out_dir or os.path.dirname(param_out)
+            flow_dir_out = os.path.join(target_dir, "flow_direction_parameter.geojson")
+        logger.info(f"Exporting flow routing parameters to vector: {flow_dir_out}...")
+        flow_dir_file = export_flow_direction_with_routing_parameters(
+            flow_dir_in, flow_dir_out, data_dict
+        )
+
     return FlowRoutingResult(
         {
             "parameter_file": param_out,
             "domain_file": d_out,
             "binary_dir": b_out,
+            "flow_direction_file": flow_dir_file,
             "target_model": target_model,
             "ncell": ncell,
             "max_downstream": max_downstream,

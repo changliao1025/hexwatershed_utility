@@ -5,7 +5,7 @@ import unittest
 import netCDF4 as nc
 import numpy as np
 
-from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_outputs_to_mosart_inputs import (
+from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_output_to_mosart import (
     convert_hexwatershed_json_to_mosart_parameter_file,
 )
 from tests.fixtures.synthetic_data import create_synthetic_mesh_json, create_synthetic_mosart_files

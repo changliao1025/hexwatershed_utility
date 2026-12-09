@@ -89,8 +89,3 @@ def get_outlet_location(
 
     finally:
         pDataset = None
-
-
-__all__ = [
-    "get_outlet_location",
-]

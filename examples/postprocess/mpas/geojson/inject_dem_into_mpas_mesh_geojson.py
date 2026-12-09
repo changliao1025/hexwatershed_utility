@@ -1,12 +1,17 @@
 # this function injects the DEM into the mesh file, most of the time, the mesh should be the MPAS mesh
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 from osgeo import gdal, ogr, osr
 from pyearth.gis.gdal.read.raster.gdal_read_geotiff_file import gdal_read_geotiff_file
 
 gdal.UseExceptions()
+
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+DATA_DIR = PROJECT_ROOT / "data"
+OUTPUT_DIR = DATA_DIR / "output" / "mpas"
 
 
 def inject_dem_into_mpas_mesh_geojson(
@@ -37,9 +42,7 @@ def inject_dem_into_mpas_mesh_geojson(
                 print("The DEM with ice file does not exist, please check the file path")
 
     # first we need to extract the DEM using land ocean mask
-    sFilename_land_ocean_mask = (
-        "/qfs/people/liao313/data/hexwatershed/global/vector/land_ocean_mask.geojson"
-    )
+    sFilename_land_ocean_mask = str(DATA_DIR / "coastline" / "land_ocean_mask.geojson")
 
     aFilename_dem_masked = list()
     for sFilename_dem_geotiff in aFilename_dem_geotiff:
@@ -183,69 +186,25 @@ def inject_dem_into_mpas_mesh_geojson(
 
 
 if __name__ == "__main__":
-    sFilename_mesh_geojson_in = (
-        "/compyfs/liao313/00raw/mesh/global/hrm/mpas_land_with_empty_geometry.geojson"
-    )
-    sFilename_mesh_geojson_out = (
-        "/compyfs/liao313/00raw/mesh/global/hrm/mpas_land_with_elevation.geojson"
-    )
+    sFilename_mesh_geojson_in = str(DATA_DIR / "mpas" / "mpas_land_with_empty_geometry.geojson")
+    sFilename_mesh_geojson_out = str(OUTPUT_DIR / "mpas_land_with_elevation.geojson")
 
-    sWorkspace_dem_normal = "/compyfs/liao313/00raw/dem/global/gebco/normal"
-    sWorkspace_dem_subice = "/compyfs/liao313/00raw/dem/global/gebco/sub_ice"
-    aFilename_dem_geotiff = list()
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n0.0_s-90.0_w0.0_e90.0.tif")
-    )
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n0.0_s-90.0_w-180.0_e-90.0.tif")
-    )
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n0.0_s-90.0_w-90.0_e0.0.tif")
-    )
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n0.0_s-90.0_w90.0_e180.0.tif")
-    )
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n90.0_s0.0_w0.0_e90.0.tif")
-    )
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n90.0_s0.0_w-180.0_e-90.0.tif")
-    )
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n90.0_s0.0_w-90.0_e0.0.tif")
-    )
-    aFilename_dem_geotiff.append(
-        os.path.join(sWorkspace_dem_normal, "gebco_2024_n90.0_s0.0_w90.0_e180.0.tif")
-    )
-    aFilename_dem_with_ice = list()
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n0.0_s-90.0_w0.0_e90.0.tif")
-    )
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n0.0_s-90.0_w-180.0_e-90.0.tif")
-    )
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n0.0_s-90.0_w-90.0_e0.0.tif")
-    )
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n0.0_s-90.0_w90.0_e180.0.tif")
-    )
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n90.0_s0.0_w0.0_e90.0.tif")
-    )
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n90.0_s0.0_w-180.0_e-90.0.tif")
-    )
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n90.0_s0.0_w-90.0_e0.0.tif")
-    )
-    aFilename_dem_with_ice.append(
-        os.path.join(sWorkspace_dem_subice, "gebco_2024_sub_ice_n90.0_s0.0_w90.0_e180.0.tif")
-    )
+    sWorkspace_dem_normal = DATA_DIR / "dem" / "normal"
+    sWorkspace_dem_subice = DATA_DIR / "dem" / "sub_ice"
 
-    inject_dem_into_mpas_mesh_geojson(
-        sFilename_mesh_geojson_in,
-        sFilename_mesh_geojson_out,
-        aFilename_dem_geotiff,
-        aFilename_dem_with_ice=aFilename_dem_with_ice,
-    )
+    aFilename_dem_geotiff = sorted(str(p) for p in sWorkspace_dem_normal.glob("*.tif"))
+    aFilename_dem_with_ice = sorted(str(p) for p in sWorkspace_dem_subice.glob("*.tif"))
+
+    if not os.path.exists(sFilename_mesh_geojson_in) or not aFilename_dem_geotiff:
+        print(
+            "Sample MPAS GeoJSON or DEM GeoTIFFs not found under "
+            f"{DATA_DIR / 'mpas'} and {sWorkspace_dem_normal}."
+        )
+    else:
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        inject_dem_into_mpas_mesh_geojson(
+            sFilename_mesh_geojson_in,
+            sFilename_mesh_geojson_out,
+            aFilename_dem_geotiff,
+            aFilename_dem_with_ice=aFilename_dem_with_ice or None,
+        )

@@ -144,10 +144,3 @@ def extract_lake_polygon(
 
     logger.info("Extracted %d lake polygon(s) to %s", count, sFilename_out)
     return sFilename_out
-
-
-if __name__ == "__main__":
-    import sys
-
-    if len(sys.argv) > 2:
-        extract_lake_polygon(sys.argv[1], sys.argv[2])

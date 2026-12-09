@@ -1,24 +1,39 @@
-import os
+"""Example: Convert HexWatershed JSON output to MOSART parameter and domain NetCDF files."""
 
-from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_outputs_to_mosart_inputs import (
+from pathlib import Path
+
+from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_output_to_mosart import (
     convert_hexwatershed_json_to_mosart_parameter_file,
 )
 
-sFilename_json_in = "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/hexwatershed.json"
-
-sFilename_river_parameter_in = "/compyfs/inputdata/rof/mosart/MOSART_Global_half_20210616.nc"
-
-sWorkspace_out = "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe"
-
-sFilename_river_parameter_out = os.path.join(
-    sWorkspace_out, "mosart_global_parameter_ocn30lnd10.nc"
-)
-sFilename_river_domain_out = os.path.join(sWorkspace_out, "mosart_global_domain_ocn30lnd10.nc")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DATA_DIR = PROJECT_ROOT / "data"
+OUTPUT_DIR = DATA_DIR / "output" / "mosart"
 
 
-convert_hexwatershed_json_to_mosart_parameter_file(
-    sFilename_json_in,
-    sFilename_river_parameter_in,
-    sFilename_river_parameter_out,
-    sFilename_river_domain_out,
-)
+def main() -> None:
+    sFilename_json_in = DATA_DIR / "hexwatershed.json"
+    sFilename_river_parameter_in = DATA_DIR / "MOSART_Global_half.nc"
+
+    if not sFilename_json_in.exists() or not sFilename_river_parameter_in.exists():
+        print(
+            "Input file(s) not found. Expected:\n"
+            f"  {sFilename_json_in}\n"
+            f"  {sFilename_river_parameter_in}"
+        )
+        return
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    sFilename_river_parameter_out = OUTPUT_DIR / "mosart_parameter.nc"
+    sFilename_river_domain_out = OUTPUT_DIR / "mosart_domain.nc"
+
+    convert_hexwatershed_json_to_mosart_parameter_file(
+        str(sFilename_json_in),
+        str(sFilename_river_parameter_in),
+        str(sFilename_river_parameter_out),
+        str(sFilename_river_domain_out),
+    )
+
+
+if __name__ == "__main__":
+    main()

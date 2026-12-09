@@ -9,19 +9,22 @@ Shows usage via:
 """
 
 import os
+from pathlib import Path
 
 from hexwatershed_utility.postprocess.river import (
     prepare_1d_flow_routing_parameters,
     prepare_1d_flow_routing_parameters_from_yaml,
 )
 
-# Default example paths
-sFilename_json_in = "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/hexwatershed.json"
-sFilename_parameter_in = "/compyfs/inputdata/rof/mosart/MOSART_Global_half_20210616.nc"
-sFilename_dem = (
-    "/Users/changliao/scratch/rawdata/hydrology/hydrosheds/hydrosheds/as_dem_3s/as_dem_3s.tif"
-)
-sWorkspace_out = "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe"
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DATA_DIR = PROJECT_ROOT / "data"
+OUTPUT_DIR = DATA_DIR / "output" / "routing_1d"
+
+# Default example paths under <project_root>/data/
+sFilename_json_in = str(DATA_DIR / "hexwatershed.json")
+sFilename_parameter_in = str(DATA_DIR / "MOSART_Global_half.nc")
+sFilename_dem = str(DATA_DIR / "dem.tif")
+sWorkspace_out = str(OUTPUT_DIR)
 
 
 def run_example_direct():

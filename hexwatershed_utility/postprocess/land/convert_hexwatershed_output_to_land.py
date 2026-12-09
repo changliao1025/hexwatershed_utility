@@ -4,16 +4,16 @@ from pathlib import Path
 
 import netCDF4 as nc
 import numpy as np
-from pyearth.gis.geometry.calculate_polygon_area import calculate_polygon_area
-from pyesm.mesh.unstructured.esm_convert_unstructured_domain_file_to_scripgrid_file import (
-    esm_convert_unstructured_domain_file_to_scripgrid_file,
-)
-from pyesm.mesh.unstructured.esm_create_unstructured_domain_file_full import (
-    esm_create_unstructured_domain_file_full,
-)
 
 
-def convert_hexwatershed_json_to_elm_domain_file(sFilename_json_in, sFilename_elm_domain_out):
+def convert_hexwatershed_json_to_land_domain_file(sFilename_json_in, sFilename_land_domain_out):
+    from pyesm.mesh.unstructured.esm_convert_unstructured_domain_file_to_scripgrid_file import (
+        esm_convert_unstructured_domain_file_to_scripgrid_file,
+    )
+    from pyesm.mesh.unstructured.esm_create_unstructured_domain_file_full import (
+        esm_create_unstructured_domain_file_full,
+    )
+
     aLongitude = list()
     aLatitude = list()
     aLonV_region = list()
@@ -65,11 +65,17 @@ def convert_hexwatershed_json_to_elm_domain_file(sFilename_json_in, sFilename_el
     aLatV_region.shape = (nrow, 1, nvertex)
 
     esm_create_unstructured_domain_file_full(
-        aLongitude, aLatitude, aLonV_region, aLatV_region, sFilename_elm_domain_out, aArea_in=aArea
+        aLongitude,
+        aLatitude,
+        aLonV_region,
+        aLatV_region,
+        sFilename_land_domain_out,
+        aArea_in=aArea,
     )
 
     esm_convert_unstructured_domain_file_to_scripgrid_file(
-        sFilename_elm_domain_out, sFilename_elm_domain_out.replace(".nc", ".scripgrid.nc")
+        sFilename_land_domain_out,
+        sFilename_land_domain_out.replace(".nc", ".scripgrid.nc"),
     )
 
     return

@@ -1,15 +1,16 @@
 # this function injects the DEM into the mesh file, most of the time, the mesh should be the MPAS mesh
-import importlib.util
-import math
 import os
-import sys
+from pathlib import Path
 
-import netCDF4 as nc
 import numpy as np
-from osgeo import gdal, ogr, osr
+from osgeo import gdal, ogr
 from pyearth.toolbox.data.beta.add_variable_to_netcdf import add_variable_to_netcdf
 
 gdal.UseExceptions()
+
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+DATA_DIR = PROJECT_ROOT / "data"
+OUTPUT_DIR = DATA_DIR / "output" / "mpas"
 
 
 def inject_dem_into_mpas_mesh_netcdf(
@@ -66,16 +67,11 @@ def inject_dem_into_mpas_mesh_netcdf(
 
 
 if __name__ == "__main__":
-    sFilename_mesh_netcdf = (
-        "/compyfs/liao313/04model/pyflowline/conus/pyflowline20241201019/jigsaw/out/invert_mesh.nc"
-    )
-    sFilename_mesh_with_dem_netcdf = (
-        "/compyfs/liao313/00raw/mesh/global/hrm/mpas_with_land_elevation.nc"
-    )
-    sFilename_mesh_geojson = (
-        "/compyfs/liao313/00raw/mesh/global/hrm/mpas_land_with_elevation.geojson"
-    )
+    sFilename_mesh_netcdf = str(DATA_DIR / "mpas" / "invert_mesh.nc")
+    sFilename_mesh_with_dem_netcdf = str(OUTPUT_DIR / "mpas_with_land_elevation.nc")
+    sFilename_mesh_geojson = str(DATA_DIR / "mpas" / "mpas_land_with_elevation.geojson")
 
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     inject_dem_into_mpas_mesh_netcdf(
         sFilename_mesh_netcdf, sFilename_mesh_with_dem_netcdf, sFilename_mesh_geojson
     )

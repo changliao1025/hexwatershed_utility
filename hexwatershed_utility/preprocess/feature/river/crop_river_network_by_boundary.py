@@ -47,6 +47,3 @@ def crop_river_network_by_boundary(
     )
 
     logger.info("River network cropped and saved to: %s", sFilename_out)
-
-
-__all__ = ["crop_river_network_by_boundary"]

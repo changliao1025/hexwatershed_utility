@@ -1,90 +1,155 @@
 import json
 import logging
 import os
+import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional, Union
 
-import requests
+from pyearth.gis.gdal.gdal_vector_format_support import get_vector_driver_from_filename
 
 logger = logging.getLogger(__name__)
 
-URL_CONUS_DEFAULT = (
-    "https://services1.arcgis.com/cRvLdSPAsRupRo7I/arcgis/rest/services/"
-    "US_State_Boundaries_(CONUS)/FeatureServer/0/query"
-)
 URL_WORLD_DEFAULT = (
     "https://services.arcgis.com/P3ePLMYs2RVChkJx/ArcGIS/rest/services/"
     "World_Countries_(Generalized)/FeatureServer/0/query"
 )
 
+URL_CONUS_DEFAULT = (
+    "https://services1.arcgis.com/cRvLdSPAsRupRo7I/arcgis/rest/services/"
+    "US_State_Boundaries_(CONUS)/FeatureServer/0/query"
+)
+
+
+def _format_srs_arg(out_sr: Optional[Union[int, str]]) -> Optional[str]:
+    """Normalize an ``out_sr`` value (int EPSG code or string) into a GDAL SRS string."""
+    if out_sr is None:
+        return None
+    if isinstance(out_sr, int):
+        return f"EPSG:{out_sr}"
+    sr_text = str(out_sr).strip()
+    if not sr_text:
+        return None
+    if sr_text.isdigit():
+        return f"EPSG:{sr_text}"
+    return sr_text
+
+
+def _write_boundary(
+    geojson: dict[str, Any],
+    output_path: Path,
+    driver: Any,
+    out_sr: Optional[Union[int, str]] = 4326,
+) -> None:
+    """Write a GeoJSON FeatureCollection to ``output_path`` in any supported vector format."""
+    driver_name = driver.GetName()
+
+    if driver_name == "GeoJSON":
+        with output_path.open("w", encoding="utf-8") as file:
+            json.dump(geojson, file, ensure_ascii=False)
+        return
+
+    from osgeo import gdal
+
+    if output_path.exists():
+        if output_path.is_dir():
+            shutil.rmtree(output_path)
+        else:
+            try:
+                driver.DeleteDataSource(str(output_path))
+            except Exception:
+                if output_path.exists():
+                    output_path.unlink()
+
+    layer_name = output_path.stem or "boundary"
+    options: list[str] = ["-nln", layer_name]
+
+    srs_arg = _format_srs_arg(out_sr)
+    if srs_arg is not None:
+        options.extend(["-a_srs", srs_arg])
+
+    if driver_name == "OpenFileGDB":
+        options.extend(["-nlt", "MULTIPOLYGON"])
+    elif geojson.get("features"):
+        options.extend(["-nlt", "PROMOTE_TO_MULTI"])
+
+    vsi_path = f"/vsimem/download_boundary_{os.getpid()}_{id(geojson)}.geojson"
+    gdal.FileFromMemBuffer(vsi_path, json.dumps(geojson, ensure_ascii=False).encode("utf-8"))
+    target = None
+    try:
+        target = gdal.VectorTranslate(
+            str(output_path),
+            vsi_path,
+            format=driver_name,
+            options=options,
+        )
+        if target is None:
+            raise RuntimeError(f"Failed to write boundary as {driver_name}: {output_path}")
+        target.FlushCache()
+    finally:
+        target = None
+        gdal.Unlink(vsi_path)
+
 
 def download_boundary(
-    sUrl: Optional[str] = None,
-    sFilename_geojson_out: Union[str, os.PathLike[str]] = "boundary.geojson",
-    sWhere: str = "1=1",
-    sOutFields: str = "*",
+    url: Optional[str] = None,
+    filename_out: Union[str, os.PathLike[str]] = "boundary.geojson",
+    where: str = "1=1",
+    out_fields: str = "*",
     timeout: Union[float, tuple[float, float]] = 60,
     *,
-    url: Optional[str] = None,
-    filename_geojson_out: Optional[Union[str, os.PathLike[str]]] = None,
-    where: Optional[str] = None,
-    out_fields: Optional[str] = None,
     out_sr: Optional[Union[int, str]] = 4326,
     bbox: Optional[Sequence[float]] = None,
     bbox_sr: Optional[Union[int, str]] = None,
     result_record_count: int = 2000,
     max_records: Optional[int] = None,
-    session: Optional[requests.Session] = None,
+    session: Optional[Any] = None,
     query_params: Optional[Mapping[str, Any]] = None,
 ) -> str:
-    """Download boundaries from an ArcGIS REST query endpoint as GeoJSON.
+    """Download boundaries from an ArcGIS REST query endpoint to any supported vector file.
 
-    The function remains backward compatible with the original Hungarian-style
-    arguments.  The endpoint can be regional or global; ``bbox`` and
-    ``query_params`` allow any ArcGIS feature geometry or attribute query.
+    The output vector driver is resolved automatically from ``filename_out`` via
+    ``get_vector_driver_from_filename`` (e.g. ``.geojson``, ``.gpkg``, ``.shp``,
+    ``.fgb``, ``.parquet``, ``.kml``, ``.sqlite``, ``.gdb``).
 
     Parameters
     ----------
-    sUrl, url : str, optional
-        ArcGIS REST ``FeatureServer``/``MapServer`` query URL.  If omitted,
-        the CONUS states endpoint is used for backward compatibility.
-    sFilename_geojson_out, filename_geojson_out : path-like
-        Destination GeoJSON file.
-    sWhere, where : str
-        ArcGIS SQL ``where`` expression.
-    sOutFields, out_fields : str
-        Comma-separated fields to return.
-    timeout : float or (float, float)
-        Requests connect/read timeout.
-    out_sr : int or str, optional
-        Output spatial reference; 4326 is the default for GeoJSON/WGS84.
+    url : str, optional
+        ArcGIS REST ``FeatureServer``/``MapServer`` query URL. Defaults to
+        ``URL_CONUS_DEFAULT`` when omitted.
+    filename_out : path-like, default ``"boundary.geojson"``
+        Destination vector file path; format is inferred from its file extension.
+    where : str, default ``"1=1"``
+        ArcGIS SQL ``where`` filter expression.
+    out_fields : str, default ``"*"``
+        Comma-separated attribute fields to return.
+    timeout : float or (float, float), default 60
+        HTTP connect/read timeout in seconds.
+    out_sr : int or str, optional, default 4326
+        Output spatial reference (e.g. ``4326`` for WGS84).
     bbox : sequence of 4 numbers, optional
-        Bounding box ``[xmin, ymin, xmax, ymax]``.
+        Spatial filter bounding box ``[xmin, ymin, xmax, ymax]``.
     bbox_sr : int or str, optional
         Spatial reference of ``bbox``.
-    result_record_count : int
+    result_record_count : int, default 2000
         Maximum records requested per ArcGIS page.
     max_records : int, optional
-        Optional total record limit.
+        Optional total record limit across pages.
     session : requests.Session, optional
-        Reusable requests session.
+        Reusable HTTP session object supporting ``.get(...)``.
     query_params : mapping, optional
-        Additional ArcGIS query parameters.
+        Additional ArcGIS REST query parameters.
 
     Returns
     -------
     str
-        Path to the downloaded file.
+        Path to the saved vector file.
     """
-    endpoint = url or sUrl or URL_CONUS_DEFAULT
-    output = filename_geojson_out or sFilename_geojson_out
-    sql_where = where if where is not None else sWhere
-    fields = out_fields if out_fields is not None else sOutFields
+    endpoint = url if url is not None else URL_CONUS_DEFAULT
 
     if not isinstance(endpoint, str) or not endpoint.strip():
         raise ValueError("url must be a non-empty string")
-    if not isinstance(sql_where, str) or not sql_where.strip():
+    if not isinstance(where, str) or not where.strip():
         raise ValueError("where must be a non-empty string")
     if result_record_count <= 0:
         raise ValueError("result_record_count must be greater than zero")
@@ -100,12 +165,21 @@ def download_boundary(
     else:
         bbox_text = None
 
-    output_path = Path(output)
+    output_path = Path(filename_out)
+    # Validate the output vector format before making any network request.
+    output_driver = get_vector_driver_from_filename(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
+    if session is not None:
+        http = session
+    else:
+        import requests
+
+        http = requests
+
     params: dict[str, Any] = {
-        "where": sql_where,
-        "outFields": fields,
+        "where": where,
+        "outFields": out_fields,
         "f": "geojson",
         "resultOffset": 0,
         "resultRecordCount": result_record_count,
@@ -119,7 +193,6 @@ def download_boundary(
     if query_params:
         params.update(query_params)
 
-    http = session or requests
     features: list[Any] = []
     properties: dict[str, Any] = {}
 
@@ -141,7 +214,7 @@ def download_boundary(
                 payload = response.json()
                 if isinstance(payload, dict):
                     detail = str(payload.get("error", "") or payload.get("message", ""))
-            except (ValueError, requests.JSONDecodeError):
+            except ValueError:
                 detail = getattr(response, "text", "")
             suffix = f": {detail}" if detail else ""
             raise RuntimeError(
@@ -150,7 +223,7 @@ def download_boundary(
 
         try:
             data = response.json()
-        except (ValueError, requests.JSONDecodeError) as exc:
+        except ValueError as exc:
             raise RuntimeError("Boundary service returned invalid JSON") from exc
 
         if not isinstance(data, dict):
@@ -168,17 +241,30 @@ def download_boundary(
                 remaining = max_records - len(features)
                 features.extend(page_features[:remaining])
 
+        raw_props = data.get("properties")
+        exceeded_limit = bool(
+            data.get("exceededTransferLimit", False)
+            or (isinstance(raw_props, dict) and raw_props.get("exceededTransferLimit", False))
+        )
+
         if not properties:
             properties = {
                 key: value
                 for key, value in data.items()
-                if key not in ("features", "type")
+                if key not in ("features", "type", "exceededTransferLimit")
             }
+            if isinstance(properties.get("properties"), dict):
+                cleaned_props = {
+                    k: v
+                    for k, v in properties["properties"].items()
+                    if k != "exceededTransferLimit"
+                }
+                if cleaned_props:
+                    properties["properties"] = cleaned_props
+                else:
+                    properties.pop("properties", None)
 
-        exceeded_limit = bool(data.get("exceededTransferLimit", False))
-        if not exceeded_limit:
-            break
-        if not page_features:
+        if not exceeded_limit or not page_features:
             break
 
         old_offset = int(params["resultOffset"])
@@ -188,40 +274,43 @@ def download_boundary(
     if properties:
         geojson.update(properties)
 
-    with output_path.open("w", encoding="utf-8") as file:
-        json.dump(geojson, file, ensure_ascii=False)
+    _write_boundary(geojson, output_path, output_driver, out_sr=out_sr)
 
-    logger.info("Saved boundary GeoJSON to %s", output_path)
+    logger.info("Saved boundary (%s) to %s", output_driver.GetName(), output_path)
     return str(output_path)
 
 
 def download_world_boundary(
-    sFilename_geojson_out: Union[str, os.PathLike[str]] = "world_boundary.geojson",
-    sWhere: str = "1=1",
-    sOutFields: str = "*",
+    filename_out: Union[str, os.PathLike[str]] = "world_boundary.geojson",
+    where: str = "1=1",
+    out_fields: str = "*",
     timeout: Union[float, tuple[float, float]] = 60,
     **kwargs: Any,
 ) -> str:
-    """Convenience shortcut to download generalized world-country boundaries."""
+    """Download generalized world-country boundaries to any supported vector file."""
     return download_boundary(
-        sUrl=URL_WORLD_DEFAULT,
-        sFilename_geojson_out=sFilename_geojson_out,
-        sWhere=sWhere,
-        sOutFields=sOutFields,
+        url=URL_WORLD_DEFAULT,
+        filename_out=filename_out,
+        where=where,
+        out_fields=out_fields,
         timeout=timeout,
         **kwargs,
     )
 
 
 def download_conus_boundary(
-    sFilename_geojson_out: Union[str, os.PathLike[str]] = "US_State_Boundaries_CONUS.geojson",
+    filename_out: Union[str, os.PathLike[str]] = "US_State_Boundaries_CONUS.geojson",
+    where: str = "1=1",
+    out_fields: str = "*",
     timeout: Union[float, tuple[float, float]] = 60,
     **kwargs: Any,
 ) -> str:
-    """Convenience shortcut to download CONUS state boundaries."""
+    """Download CONUS state boundaries to any supported vector file."""
     return download_boundary(
-        sUrl=URL_CONUS_DEFAULT,
-        sFilename_geojson_out=sFilename_geojson_out,
+        url=URL_CONUS_DEFAULT,
+        filename_out=filename_out,
+        where=where,
+        out_fields=out_fields,
         timeout=timeout,
         **kwargs,
     )

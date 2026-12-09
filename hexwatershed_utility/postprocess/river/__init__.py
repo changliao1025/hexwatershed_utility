@@ -25,7 +25,7 @@ __all__ = [
 ]
 
 try:
-    from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_outputs_to_mosart_inputs import (
+    from hexwatershed_utility.postprocess.river.mosart.convert_hexwatershed_output_to_mosart import (
         convert_hexwatershed_json_to_mosart_parameter_file,
     )
 
@@ -34,7 +34,7 @@ except ImportError:
     pass
 
 try:
-    from hexwatershed_utility.postprocess.river.cama.convert_hexwatershed_outputs_to_cama_flood import (
+    from hexwatershed_utility.postprocess.river.cama.convert_hexwatershed_output_to_cama_flood import (
         convert_hexwatershed_json_to_cama_flood_inputs,
         convert_hexwatershed_json_to_cama_flood_unstructured,
     )

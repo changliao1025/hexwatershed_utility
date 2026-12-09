@@ -70,6 +70,64 @@ class TestRiver(unittest.TestCase):
         self.assertAlmostEqual(lon1, -81.0)
         self.assertAlmostEqual(lat1, 41.0)
 
+    def test_simplify_river_network_cropped_subbasin_with_outlet_location(self):
+        srs = osr.SpatialReference()
+        srs.ImportFromEPSG(4326)
+
+        driver = ogr.GetDriverByName("GeoJSON")
+        in_path = os.path.join(self.temp_dir.name, "cropped_subbasin.geojson")
+        out_path = os.path.join(self.temp_dir.name, "simplified_subbasin.geojson")
+
+        ds = driver.CreateDataSource(in_path)
+        layer = ds.CreateLayer("river", srs, ogr.wkbLineString)
+        for field_name, field_type in [
+            ("HYRIV_ID", ogr.OFTInteger),
+            ("NEXT_DOWN", ogr.OFTInteger),
+            ("MAIN_RIV", ogr.OFTInteger),
+            ("ORD_STRA", ogr.OFTInteger),
+            ("UPLAND_SKM", ogr.OFTReal),
+        ]:
+            layer.CreateField(ogr.FieldDefn(field_name, field_type))
+
+        # Cropped subbasin: outlet reach still has NEXT_DOWN != 0 and MAIN_RIV != HYRIV_ID
+        reaches = [
+            (101, 102, 9999, 1, 50.0, "LINESTRING (-77.2 39.2, -77.1 39.1)"),
+            (103, 102, 9999, 1, 40.0, "LINESTRING (-77.2 39.0, -77.1 39.1)"),
+            (102, 999, 9999, 2, 120.0, "LINESTRING (-77.1 39.1, -77.0 39.0)"),
+        ]
+        for hyriv_id, next_down, main_riv, ord_stra, area_km2, wkt in reaches:
+            feat = ogr.Feature(layer.GetLayerDefn())
+            feat.SetGeometry(ogr.CreateGeometryFromWkt(wkt))
+            feat.SetField("HYRIV_ID", hyriv_id)
+            feat.SetField("NEXT_DOWN", next_down)
+            feat.SetField("MAIN_RIV", main_riv)
+            feat.SetField("ORD_STRA", ord_stra)
+            feat.SetField("UPLAND_SKM", area_km2)
+            layer.CreateFeature(feat)
+        ds = None
+
+        # Without pOutlet_location, no NEXT_DOWN == 0 outlet exists
+        n_without = simplify_river_network(
+            sFilename_flowline_hydroshed_in=in_path,
+            sFilename_flowline_hydroshed_out=out_path,
+            dDistance_tolerance_in=1000.0,
+            dDrainage_area_threshold_in=10.0e6,
+        )
+        self.assertEqual(n_without, 0)
+
+        # With pOutlet_location near (-77.0, 39.0), subbasin is simplified
+        n_with = simplify_river_network(
+            sFilename_flowline_hydroshed_in=in_path,
+            sFilename_flowline_hydroshed_out=out_path,
+            dDistance_tolerance_in=1000.0,
+            dDrainage_area_threshold_in=10.0e6,
+            pOutlet_location=(-77.001, 39.001),
+        )
+        self.assertEqual(n_with, 1)
+        self.assertTrue(os.path.exists(out_path))
+        self.assertTrue(os.path.exists(out_path.replace(".geojson", "_0001.geojson")))
+        self.assertTrue(os.path.exists(out_path.replace(".geojson", "_outlet.geojson")))
+
 
 if __name__ == "__main__":
     unittest.main()

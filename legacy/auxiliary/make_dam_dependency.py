@@ -7,10 +7,9 @@ try:
 except ImportError:
     from itertools import zip_longest
 
-from shapely.geometry import Polygon
-
 from examples.auxiliary.find_cells_on_vector_flowline import find_cells_on_vector_flowline
 from examples.auxiliary.find_downstream_cells import find_downstream_cells
+from shapely.geometry import Polygon
 
 
 def make_dam_dependency(Dams, Mesh, searchradius, globalID, Mask, FlowLine):

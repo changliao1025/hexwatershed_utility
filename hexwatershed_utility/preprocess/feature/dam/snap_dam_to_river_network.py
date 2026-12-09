@@ -11,7 +11,7 @@ from rtree.index import Index as RTreeindex
 logger = logging.getLogger(__name__)
 
 
-def snap_dams_to_river_network(
+def snap_dam_to_river_network(
     sFilename_dam: str,
     sFilename_river: str,
     sFilename_out: str,
@@ -272,10 +272,3 @@ def snap_dams_to_river_network(
         "no_river": sFilename_no_river,
         "too_far": sFilename_too_far,
     }
-
-
-if __name__ == "__main__":
-    import sys
-
-    if len(sys.argv) > 3:
-        snap_dams_to_river_network(sys.argv[1], sys.argv[2], sys.argv[3])

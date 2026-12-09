@@ -1,18 +1,29 @@
-import json
-import os
+"""Example: Convert an ELM unstructured land domain NetCDF file to SCRIP grid format."""
+
 from pathlib import Path
 
-import netCDF4 as nc
-import numpy as np
 from pyesm.mesh.unstructured.esm_convert_unstructured_domain_file_to_scripgrid_file import (
     esm_convert_unstructured_domain_file_to_scripgrid_file,
 )
 
-# because elm domain only need to cell center and vertex info, it is best to use the mesh info file
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DATA_DIR = PROJECT_ROOT / "data"
+OUTPUT_DIR = DATA_DIR / "output" / "land"
 
 
-sFilename_elm_domain_out = "/compyfs/liao313/04model/pyhexwatershed/global/pyhexwatershed20251208002/elm/elm_domain_from_hexwatershed.nc"
+def main() -> None:
+    sFilename_elm_domain_in = OUTPUT_DIR / "elm_domain_from_hexwatershed.nc"
+    sFilename_scrip_out = OUTPUT_DIR / "elm_domain_from_hexwatershed.scripgrid.nc"
 
-esm_convert_unstructured_domain_file_to_scripgrid_file(
-    sFilename_elm_domain_out, sFilename_elm_domain_out.replace(".nc", ".scripgrid.nc")
-)
+    if not sFilename_elm_domain_in.exists():
+        print(f"Input ELM domain file not found: {sFilename_elm_domain_in}")
+        return
+
+    esm_convert_unstructured_domain_file_to_scripgrid_file(
+        str(sFilename_elm_domain_in), str(sFilename_scrip_out)
+    )
+    print(f"Saved SCRIP grid file to: {sFilename_scrip_out}")
+
+
+if __name__ == "__main__":
+    main()

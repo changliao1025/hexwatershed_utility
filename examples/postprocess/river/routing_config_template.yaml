@@ -1,31 +1,23 @@
 # Example YAML Configuration for 1D Flow Routing Parameter Preparation
 
 input:
-  # Path to input HexWatershed JSON mesh file
-  hexwatershed_json: "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/hexwatershed.json"
-  hexwatershed_mesh_geojson: "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/pyflowline/mpas.geojson"
-  hexwatershed_flow_direction_geojson: "/Users/changliao/scratch/04model/pyhexwatershed/huanghe/pyhexwatershed20261101005/hexwatershed/00000001/flow_direction.geojson"
+  # Path to input HexWatershed JSON mesh file (relative to project root or absolute)
+  hexwatershed_json: "data/hexwatershed.json"
+  hexwatershed_mesh_geojson: "data/mpas.geojson"
+  hexwatershed_flow_direction_geojson: "data/flow_direction.geojson"
   # Optional: template parameter NetCDF file (e.g. for NetCDF format compatibility)
   template_parameter_nc: ""
 
   # Optional: external GeoTIFF DEM file(s) to sample elevations from via GDAL
-  dem_geotiff: "/Users/changliao/scratch/rawdata/hydrology/hydrosheds/hydrosheds/as_dem_3s/as_dem_3s.tif"
+  dem_geotiff: "data/dem.tif"
 
   # Optional: external GeoTIFF slope raster
-  # slope_geotiff: "path/to/slope.tif"
+  # slope_geotiff: "data/slope.tif"
 
   # Optional: annual runoff NetCDF file(s) or raster to derive bankfull geometry
   runoff_files:
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1980.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1981.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1982.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1983.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1984.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1985.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1986.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1987.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1988.daily.025deg.nc"
-     - "/Users/changliao/scratch/04model/vic/vic_runoff/VIC-CN051.RUNOFFtot.1989.daily.025deg.nc"
+    - "data/runoff/runoff_1980.nc"
+    - "data/runoff/runoff_1981.nc"
   variable_runoff: "totrunoff"
 
 output:
@@ -33,11 +25,11 @@ output:
   target_model: "default"
 
   # Target output directory
-  output_dir: "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe"
+  output_dir: "data/output/routing_1d"
 
   # Explicit output paths (optional, automatically derived from output_dir if omitted)
-  # parameter_nc: "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe/routing_parameter.nc"
-  # domain_nc: "/Users/changliao/scratch/04model/hexwatershed_utility/huanghe/routing_domain.nc"
+  # parameter_nc: "data/output/routing_1d/routing_parameter.nc"
+  # domain_nc: "data/output/routing_1d/routing_domain.nc"
 
   # Export 1D binary vectors (.bin) alongside NetCDF (useful for CaMa-Flood Fortran)
   export_binary: false

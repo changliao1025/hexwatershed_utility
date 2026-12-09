@@ -1,24 +1,30 @@
-import json
-import os
+"""Example: Convert HexWatershed JSON output to an ELM unstructured land domain NetCDF file."""
+
 from pathlib import Path
 
-import netCDF4 as nc
-import numpy as np
-from pyesm.mesh.unstructured.esm_convert_unstructured_domain_file_to_scripgrid_file import (
-    esm_convert_unstructured_domain_file_to_scripgrid_file,
-)
-from pyesm.mesh.unstructured.esm_create_unstructured_domain_file_full import (
-    esm_create_unstructured_domain_file_full,
-)
-
-from hexwatershed_utility.postprocess.land.convert_hexwatershed_outputs_land_inputs import (
+from hexwatershed_utility.postprocess.land.convert_hexwatershed_output_to_land import (
     convert_hexwatershed_json_to_land_domain_file,
 )
 
-# because elm domain only need to cell center and vertex info, it is best to use the mesh info file
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DATA_DIR = PROJECT_ROOT / "data"
+OUTPUT_DIR = DATA_DIR / "output" / "land"
 
 
-sFilename_json_in = "/compyfs/liao313/04model/pyhexwatershed/global/pyhexwatershed20251208002/hexwatershed/hexwatershed.json"
-sFilename_land_domain_out = "/compyfs/liao313/04model/pyhexwatershed/global/pyhexwatershed20251208002/elm/elm_domain_from_hexwatershed.nc"
+def main() -> None:
+    sFilename_json_in = DATA_DIR / "hexwatershed.json"
+    sFilename_land_domain_out = OUTPUT_DIR / "elm_domain_from_hexwatershed.nc"
 
-convert_hexwatershed_json_to_land_domain_file(sFilename_json_in, sFilename_land_domain_out)
+    if not sFilename_json_in.exists():
+        print(f"Input HexWatershed JSON not found: {sFilename_json_in}")
+        return
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    convert_hexwatershed_json_to_land_domain_file(
+        str(sFilename_json_in), str(sFilename_land_domain_out)
+    )
+    print(f"Saved ELM land domain file to: {sFilename_land_domain_out}")
+
+
+if __name__ == "__main__":
+    main()

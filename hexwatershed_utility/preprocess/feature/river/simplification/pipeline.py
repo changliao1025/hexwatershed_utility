@@ -2,11 +2,11 @@
 
 import logging
 import os
-from typing import Optional
+from typing import Optional, Tuple
 
 import numpy as np
 from pyearthriver.classes.rivergraph import pyrivergraph
-from pyflowline.formats.export_flowline import export_flowline_to_geojson
+from pyflowline.formats.export_flowline import export_flowline_to_vector
 
 from hexwatershed_utility.preprocess.feature.river.simplification.config import (
     append_basin_to_logfile,
@@ -23,6 +23,7 @@ from hexwatershed_utility.preprocess.feature.river.simplification.graph_ops impo
 from hexwatershed_utility.preprocess.feature.river.simplification.reader import (
     filter_and_collect_outlet_basins,
     load_hydrosheds_flowlines,
+    select_single_outlet_basin,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def _export_flowlines_with_segment_attrs(aFlowlines, sFilename_out: str) -> None
     """Export flowlines to GeoJSON with stream_segment and stream_order attributes."""
     aStream_segment = np.array([f.iStream_segment for f in aFlowlines])
     aStream_order = np.array([f.iStream_order for f in aFlowlines])
-    export_flowline_to_geojson(
+    export_flowline_to_vector(
         aFlowlines,
         sFilename_out,
         aAttribute_data=[aStream_segment, aStream_order],
@@ -100,13 +101,15 @@ def simplify_river_network(
     sCol_next_down: Optional[str] = None,
     sCol_endorheic: Optional[str] = None,
     dDrainage_area_multiplier: float = 1.0e6,
+    pOutlet_location: Optional[Tuple[float, float]] = None,
 ) -> int:
     """
     Simplify hydrological river networks by merging nearby flowlines and filtering by drainage area.
 
     This function processes hydrographic flowline data from HydroRIVERS, NHDPlus, MERIT-Hydro,
     or custom river network datasets and simplifies the network by:
-    1. Filtering outlets by proximity and drainage area
+    1. Filtering outlets by proximity and drainage area (or selecting the single outlet
+       nearest to ``pOutlet_location`` when provided for a cropped subbasin)
     2. Building river network topology with confluences and stream order
     3. Simplifying upstream flowlines based on distance tolerance and drainage area thresholds
     4. Generating GeoJSON output files and optional pyflowline configuration files
@@ -148,13 +151,25 @@ def simplify_river_network(
         dDrainage_area_multiplier=dDrainage_area_multiplier,
     )
 
-    aFlowline_outlet_simplified, aFlowline_all = filter_and_collect_outlet_basins(
-        aFlowline_hydroshed_outlet=aFlowline_outlet,
-        aFlowline_hydroshed_upstream_all=aFlowline_upstream_all,
-        aFlowlineID_outlet=aFlowlineID_outlet,
-        dDistance_tolerance_in=dDistance_tolerance_in,
-        sFilename_flowline_hydroshed_out=sFilename_flowline_hydroshed_out,
-    )
+    if pOutlet_location is not None:
+        aFlowline_outlet_simplified, aFlowline_all = select_single_outlet_basin(
+            aFlowline_hydroshed_outlet=aFlowline_outlet,
+            aFlowline_hydroshed_upstream_all=aFlowline_upstream_all,
+            pOutlet_location=pOutlet_location,
+            sFilename_flowline_hydroshed_out=sFilename_flowline_hydroshed_out,
+        )
+    else:
+        aFlowline_outlet_simplified, aFlowline_all = filter_and_collect_outlet_basins(
+            aFlowline_hydroshed_outlet=aFlowline_outlet,
+            aFlowline_hydroshed_upstream_all=aFlowline_upstream_all,
+            aFlowlineID_outlet=aFlowlineID_outlet,
+            dDistance_tolerance_in=dDistance_tolerance_in,
+            sFilename_flowline_hydroshed_out=sFilename_flowline_hydroshed_out,
+        )
+
+    if not aFlowline_outlet_simplified:
+        logger.warning("No valid outlets found in %s", sFilename_flowline_hydroshed_in)
+        return 0
 
     nFlowline_outlet = len(aFlowline_outlet_simplified)
     nOutlet_actual = 1 if iFlag_endorheic_in == 1 else min(nOutlet_largest, nFlowline_outlet)
@@ -247,7 +262,7 @@ def simplify_river_network(
     if iFlag_endorheic_in == 1:
         _export_flowlines_with_segment_attrs(aFlowline_rtree_all, sFilename_flowline_hydroshed_out)
     else:
-        export_flowline_to_geojson(aFlowline_rtree_all, sFilename_flowline_hydroshed_out)
+        export_flowline_to_vector(aFlowline_rtree_all, sFilename_flowline_hydroshed_out)
 
     if aFlowline_rtree_largest:
         sFilename_largest_basins = sFilename_flowline_hydroshed_out.replace(

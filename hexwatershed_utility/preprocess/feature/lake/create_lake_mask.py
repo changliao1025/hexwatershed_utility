@@ -53,10 +53,3 @@ def create_lake_mask(
 
     logger.info("Created lake mask raster: %s", sFilename_tif_out)
     return sFilename_tif_out
-
-
-if __name__ == "__main__":
-    import sys
-
-    if len(sys.argv) > 2:
-        create_lake_mask(sys.argv[1], sys.argv[2])

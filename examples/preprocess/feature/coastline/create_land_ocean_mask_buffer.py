@@ -3,25 +3,24 @@ Example demonstrating how to generate a land-ocean mask and coastal buffer
 from watershed basin boundaries (e.g., HydroBASINS or regional basins).
 """
 
-import os
+from pathlib import Path
 
 from hexwatershed_utility.preprocess.feature.coastline import (
     create_land_ocean_mask_from_hydrobasins,
 )
 
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+DATA_DIR = PROJECT_ROOT / "data" / "hydrobasins"
+OUTPUT_DIR = PROJECT_ROOT / "data" / "output" / "coastline_buffer"
 
-def main():
-    sWorkspace_output = os.path.expanduser("~/tmp/coastline_basin_mask_example")
-    os.makedirs(sWorkspace_output, exist_ok=True)
 
-    # Example: Generate land mask and coastal buffer zone from basin polygons
-    # Can accept an explicit list of files or a folder with hierarchy level
-    sFolder_basins = os.path.expanduser("~/data/hydrobasins")
+def main() -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    if os.path.exists(sFolder_basins):
+    if DATA_DIR.exists():
         sFilename_tif, sFilename_buffer_parquet = create_land_ocean_mask_from_hydrobasins(
-            sWorkspace_output=sWorkspace_output,
-            sFolder_boundary_in=sFolder_basins,
+            sWorkspace_output=str(OUTPUT_DIR),
+            sFolder_boundary_in=str(DATA_DIR),
             sLevel="lev03",
             dResolution_x=30 / 3600.0,
             dResolution_y=30 / 3600.0,
@@ -33,7 +32,8 @@ def main():
         print(f"  Buffered Parquet : {sFilename_buffer_parquet}")
     else:
         print(
-            f"Sample basin directory {sFolder_basins} not found. Please provide valid basin boundary files."
+            f"Sample basin directory {DATA_DIR} not found. "
+            "Place HydroBASINS files there to run this example."
         )
 
 

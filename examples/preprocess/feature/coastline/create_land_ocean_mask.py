@@ -1,23 +1,24 @@
 """
 Example demonstrating how to generate a global land-ocean mask from
-shoreline vector data (e.g. Natural Earth) or basin boundaries (e.g. HydroBASINS).
+shoreline vector data (e.g., Natural Earth).
 """
 
-import os
+from pathlib import Path
 
 from hexwatershed_utility.preprocess.feature.coastline import (
     create_land_ocean_mask_from_naturalearth,
 )
 
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+OUTPUT_DIR = PROJECT_ROOT / "data" / "output" / "coastline"
 
-def main():
-    sWorkspace_output = os.path.expanduser("/Users/changliao/data/hexwatershed/global/coastline")
-    os.makedirs(sWorkspace_output, exist_ok=True)
 
-    # Example 1: Generate land-ocean mask from Natural Earth
+def main() -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
     # By default, internal rings (inland lakes) are preserved (iFlag_remove_internal_rings=False).
     sFilename_mask_tif, sFilename_mask_vector = create_land_ocean_mask_from_naturalearth(
-        sWorkspace_output=sWorkspace_output,
+        sWorkspace_output=str(OUTPUT_DIR),
         sFilename_land_vector_in=None,  # Auto-downloads Natural Earth 10m land if None
         dResolution_x=0.1,  # 0.1 degree resolution for demo
         dResolution_y=0.1,

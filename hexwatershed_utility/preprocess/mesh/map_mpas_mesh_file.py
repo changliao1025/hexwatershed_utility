@@ -8,13 +8,11 @@ import cartopy.crs as ccrs
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
-import shapely.geometry as sgeom
 from cartopy.mpl.gridliner import LATITUDE_FORMATTER, LONGITUDE_FORMATTER
 from matplotlib.collections import PatchCollection
 from matplotlib.patches import Polygon as mpolygon
 from osgeo import osr
 from pyearth.gis.geometry.convert_longitude_range import convert_360_to_180
-from pyearth.system.define_global_variables import sPath_proj_lib
 from pyearthviz.formatter import OOMFormatter
 from pyearthviz.map import RasterTileServer
 from pyearthviz.map.zebra_frame import zebra_frame
@@ -405,7 +403,6 @@ def map_mpas_mesh_file(
             )
 
     if iFlag_zebra == 1:
-        # ax.set_axis_off()
         ax.set_extent(aExtent, crs=pSRS_wgs84)
         ax.zebra_frame(crs=pSRS_wgs84, iFlag_outer_frame_in=1)
 

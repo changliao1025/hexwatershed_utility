@@ -9,7 +9,7 @@ from osgeo import gdal, ogr
 from pyearth.gis.geometry.calculate_distance_based_on_longitude_latitude import (
     calculate_distance_based_on_longitude_latitude,
 )
-from pyflowline.formats.export_flowline import export_flowline_to_geojson
+from pyflowline.formats.export_flowline import export_flowline_to_vector
 from rtree.index import Index as RTreeindex
 
 from hexwatershed_utility.preprocess.feature.river.simplification.geometry import (
@@ -146,6 +146,83 @@ def load_hydrosheds_flowlines(
     return aFlowline_outlet, aFlowline_upstream_all, aFlowlineID_outlet, river_name_dict
 
 
+def _export_outlet_and_all_flowlines(
+    aFlowline_outlet_simplified: List,
+    aFlowline_all: List,
+    sFilename_flowline_hydroshed_out: str,
+) -> None:
+    """Export intermediate outlet and combined pre-simplification GeoJSON files."""
+    sFilename_outlet = sFilename_flowline_hydroshed_out.replace(".geojson", "_outlet.geojson")
+    export_flowline_to_vector(aFlowline_outlet_simplified, sFilename_outlet)
+
+    sFilename_all = sFilename_flowline_hydroshed_out.replace(".geojson", "_all.geojson")
+    export_flowline_to_vector(
+        aFlowline_all,
+        sFilename_all,
+        aAttribute_field=["lineid", "downstream_id", "drainage_area"],
+        aAttribute_data=[
+            np.array([f.lFlowlineID for f in aFlowline_all]),
+            np.array([f.lFlowlineID_downstream for f in aFlowline_all]),
+            np.array([f.dDrainage_area for f in aFlowline_all]),
+        ],
+        aAttribute_dtype=["int", "int", "float"],
+    )
+
+
+def select_single_outlet_basin(
+    aFlowline_hydroshed_outlet: List,
+    aFlowline_hydroshed_upstream_all: List,
+    pOutlet_location: Tuple[float, float],
+    sFilename_flowline_hydroshed_out: str,
+) -> Tuple[List, List]:
+    """Select the single outlet reach nearest to pOutlet_location for a cropped subbasin."""
+    if len(pOutlet_location) != 2:
+        raise ValueError(
+            f"pOutlet_location must be a (longitude, latitude) pair, got: {pOutlet_location}"
+        )
+
+    aFlowline_all = list(aFlowline_hydroshed_outlet) + list(aFlowline_hydroshed_upstream_all)
+    if not aFlowline_all:
+        logger.warning("No flowlines found in cropped river network.")
+        return [], []
+
+    dLon_target = float(pOutlet_location[0])
+    dLat_target = float(pOutlet_location[1])
+
+    pFlowline_outlet = None
+    dMin_distance = float("inf")
+    for pFlowline in aFlowline_all:
+        dLon_end = pFlowline.pVertex_end.dLongitude_degree
+        dLat_end = pFlowline.pVertex_end.dLatitude_degree
+        dDist = calculate_distance_based_on_longitude_latitude(
+            dLon_target, dLat_target, dLon_end, dLat_end
+        )
+        if dDist < dMin_distance:
+            dMin_distance = dDist
+            pFlowline_outlet = pFlowline
+
+    if pFlowline_outlet is None:
+        logger.warning("Could not select a valid outlet reach from cropped river network.")
+        return [], []
+
+    logger.info(
+        "Selected outlet reach ID %s at (%.6f, %.6f), distance %.2f m from provided outlet (%.6f, %.6f)",
+        pFlowline_outlet.lFlowlineID,
+        pFlowline_outlet.pVertex_end.dLongitude_degree,
+        pFlowline_outlet.pVertex_end.dLatitude_degree,
+        dMin_distance,
+        dLon_target,
+        dLat_target,
+    )
+
+    aFlowline_outlet_simplified = [pFlowline_outlet]
+    _export_outlet_and_all_flowlines(
+        aFlowline_outlet_simplified, aFlowline_all, sFilename_flowline_hydroshed_out
+    )
+    logger.info("Number of all flowlines in the cropped subbasin: %d", len(aFlowline_all))
+    return aFlowline_outlet_simplified, aFlowline_all
+
+
 def filter_and_collect_outlet_basins(
     aFlowline_hydroshed_outlet: List,
     aFlowline_hydroshed_upstream_all: List,
@@ -198,9 +275,6 @@ def filter_and_collect_outlet_basins(
         "Number of valid outlet flowlines in the hydroshed: %d", len(aFlowline_outlet_simplified)
     )
 
-    sFilename_outlet = sFilename_flowline_hydroshed_out.replace(".geojson", "_outlet.geojson")
-    export_flowline_to_geojson(aFlowline_outlet_simplified, sFilename_outlet)
-
     # Sort outlets by drainage area (largest to smallest)
     aFlowline_outlet_simplified = sorted(
         aFlowline_outlet_simplified,
@@ -216,17 +290,8 @@ def filter_and_collect_outlet_basins(
         for idx in dummy_index:
             aFlowline_all.append(aFlowline_hydroshed_upstream_all[idx])
 
-    sFilename_all = sFilename_flowline_hydroshed_out.replace(".geojson", "_all.geojson")
-    export_flowline_to_geojson(
-        aFlowline_all,
-        sFilename_all,
-        aAttribute_field=["lineid", "downstream_id", "drainage_area"],
-        aAttribute_data=[
-            np.array([f.lFlowlineID for f in aFlowline_all]),
-            np.array([f.lFlowlineID_downstream for f in aFlowline_all]),
-            np.array([f.dDrainage_area for f in aFlowline_all]),
-        ],
-        aAttribute_dtype=["int", "int", "float"],
+    _export_outlet_and_all_flowlines(
+        aFlowline_outlet_simplified, aFlowline_all, sFilename_flowline_hydroshed_out
     )
     logger.info("Number of all flowlines in the hydroshed: %d", len(aFlowline_all))
     return aFlowline_outlet_simplified, aFlowline_all

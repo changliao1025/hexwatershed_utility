@@ -30,10 +30,14 @@ def debug_jigsaw_mpas_tools(sWorkspace_jigsaw_out, sFilename_triangles):
 
 
 if __name__ == "__main__":
-    # /compyfs/liao313/04model/pyflowline/arctic/pyflowline20250101001/jigsaw/tmp
-    sWorkspace_jigsaw_out = (
-        "/compyfs/liao313/04model/pyflowline/arctic/pyflowline20250101001/jigsaw"
-    )
-    sFilename_triangles = "/compyfs/liao313/04model/pyflowline/arctic/pyflowline20250101001/jigsaw/tmp/mesh_triangles.nc"
-    debug_jigsaw_mpas_tools(sWorkspace_jigsaw_out, sFilename_triangles)
-    pass
+    from pathlib import Path
+
+    project_root = Path(__file__).resolve().parents[5]
+    data_dir = project_root / "data" / "mpas"
+    sWorkspace_jigsaw_out = str(project_root / "data" / "output" / "jigsaw")
+    sFilename_triangles = str(data_dir / "mesh_triangles.nc")
+    if not os.path.exists(sFilename_triangles):
+        print(f"Input triangles mesh not found: {sFilename_triangles}")
+    else:
+        os.makedirs(os.path.join(sWorkspace_jigsaw_out, "out"), exist_ok=True)
+        debug_jigsaw_mpas_tools(sWorkspace_jigsaw_out, sFilename_triangles)

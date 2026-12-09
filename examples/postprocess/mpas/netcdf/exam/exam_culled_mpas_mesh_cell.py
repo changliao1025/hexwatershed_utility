@@ -207,17 +207,24 @@ def check_mesh_cell_polygon(
 
 # create a main call
 if __name__ == "__main__":
-    sFilename_mpas_mesh_netcdf_culled = (
-        "/compyfs/liao313/04model/pyflowline/conus/pyflowline20241201019/jigsaw/out/invert_mesh.nc"
-    )
-    sFilename_mpas_mesh_netcdf_base = (
-        "/compyfs/liao313/04model/pyflowline/conus/pyflowline20241201019/jigsaw/out/base_mesh.nc"
-    )
+    from pathlib import Path
+
+    project_root = Path(__file__).resolve().parents[5]
+    data_dir = project_root / "data" / "mpas"
+    sFilename_mpas_mesh_netcdf_culled = str(data_dir / "invert_mesh.nc")
+    sFilename_mpas_mesh_netcdf_base = str(data_dir / "base_mesh.nc")
     aCellID_in = [1]
 
-    check_mesh_cell_polygon(
-        sFilename_mpas_mesh_netcdf_culled,
-        aCellID_in,
-        iFlag_plot_in=1,
-        sFilename_mpas_mesh_netcdf_base=sFilename_mpas_mesh_netcdf_base,
-    )
+    if not os.path.exists(sFilename_mpas_mesh_netcdf_culled):
+        print(f"Input culled MPAS mesh not found: {sFilename_mpas_mesh_netcdf_culled}")
+    else:
+        check_mesh_cell_polygon(
+            sFilename_mpas_mesh_netcdf_culled,
+            aCellID_in,
+            iFlag_plot_in=1,
+            sFilename_mpas_mesh_netcdf_base=(
+                sFilename_mpas_mesh_netcdf_base
+                if os.path.exists(sFilename_mpas_mesh_netcdf_base)
+                else None
+            ),
+        )

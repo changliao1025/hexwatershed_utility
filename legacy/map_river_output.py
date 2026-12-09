@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import cartopy.crs as ccrs
 import matplotlib.cm as cm
@@ -7,7 +8,10 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 from netCDF4 import Dataset
-from pyearth.system.define_global_variables import *
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DATA_DIR = PROJECT_ROOT / "data"
+OUTPUT_DIR = DATA_DIR / "output" / "mosart_maps"
 
 # desired_proj = ccrs.PlateCarree()
 desired_proj = ccrs.Orthographic(central_longitude=-145, central_latitude=69, globe=None)
@@ -20,9 +24,7 @@ desired_proj = ccrs.Orthographic(
 
 def map_mosart_variable(sFilename_out, sTitle, sUnit, aData, aExtent_in=None):
 
-    sFilename_json0 = "/compyfs/liao313/04model/pyhexwatershed/sag/pyhexwatershed20220607001/pyflowline/mpas.geojson"
-
-    sFilename_json = "/compyfs/liao313/04model/pyhexwatershed/sag/pyhexwatershed20220607001/hexwatershed/hexwatershed.json"
+    sFilename_json = str(DATA_DIR / "hexwatershed.json")
 
     if os.path.exists(sFilename_out):
         os.remove(sFilename_out)
@@ -41,33 +43,6 @@ def map_mosart_variable(sFilename_out, sTitle, sUnit, aData, aExtent_in=None):
     dLat_max = -90
     dLon_min = 180
     dLon_max = -180
-    # pDriver = ogr.GetDriverByName('GeoJSON')
-    # pDataset = pDriver.Open(sFilename_json0, gdal.GA_ReadOnly)
-    # pLayer = pDataset.GetLayer(0)
-    # for pFeature in pLayer:
-    #    pGeometry_in = pFeature.GetGeometryRef()
-    #    sGeometry_type = pGeometry_in.GetGeometryName()
-    #    lID =0
-    #    if sGeometry_type =='POLYGON':
-    #        dummy0 = loads( pGeometry_in.ExportToWkt() )
-    #        aCoords_gcs = dummy0.exterior.coords
-    #        aCoords_gcs= np.array(aCoords_gcs)
-    #        nvertex = len(aCoords_gcs)
-    #        for i in range(nvertex):
-    #            dLon = aCoords_gcs[i][0]
-    #            dLat = aCoords_gcs[i][1]
-    #            if dLon > dLon_max:
-    #                dLon_max = dLon
-    #            if dLon < dLon_min:
-    #                dLon_min = dLon
-    #            if dLat > dLat_max:
-    #                dLat_max = dLat
-    #            if dLat < dLat_min:
-    #                dLat_min = dLat
-    #        polygon = mpatches.Polygon(aCoords_gcs[:,0:2], closed=True, linewidth=0.25, \
-    #            alpha=0.8, edgecolor = 'black',facecolor='none', \
-    #                transform=ccrs.PlateCarree() )
-    #        ax.add_patch(polygon)
 
     cmap = cm.get_cmap("Spectral")
     cmap_reversed = cmap.reversed()
@@ -172,10 +147,10 @@ def map_mosart_output():
     iMonth_start = 1
     iMonth_end = 12
 
-    sWorkspace_simulation_case_run = "/compyfs/liao313/esm_scratch/esm20220701048/run"
-    sCase = "esm20220701048"
+    sWorkspace_simulation_case_run = str(DATA_DIR / "mosart" / "run")
+    sCase = "esm_demo"
 
-    sWorkspace_analysis_case = "/compyfs/liao313/04model/esm/sag/analysis/esm20220701048/"
+    sWorkspace_analysis_case = str(OUTPUT_DIR)
 
     sVariable_discharge = "RIVER_DISCHARGE_OVER_LAND_LIQ"
     sVariable_surface = "QSUB_LIQ"
@@ -200,19 +175,19 @@ def map_mosart_output():
         for iMonth in range(iMonth_start, iMonth_end + 1):
             sMonth = str(iMonth).zfill(2)
 
-            sDummy = ".mosart.h0." + sYear + "-" + sMonth + sExtension_netcdf
-            sFilename = sWorkspace_simulation_case_run + slash + sCase + sDummy
-            print(sFilename)
-            if os.path.exists(sFilename):
-                # print("Yep, I can read that file: " + sFilename)
-                pass
-            else:
-                print(sFilename + " is missing")
-                print("Nope, the path doesn't reach your file. Go research filepath in python")
+            sFilename = os.path.join(
+                sWorkspace_simulation_case_run, f"{sCase}.mosart.h0.{sYear}-{sMonth}.nc"
+            )
+            if not os.path.exists(sFilename):
+                print(
+                    f"{sFilename} is missing. Place MOSART output files in {sWorkspace_simulation_case_run}."
+                )
                 return
 
             aDatasets = Dataset(sFilename)
-            sFilename_out = sWorkspace_analysis_case + slash + "discharge" + sYear + sMonth + ".png"
+            sFilename_out = os.path.join(
+                sWorkspace_analysis_case, f"discharge_{sYear}_{sMonth}.png"
+            )
 
             for sKey, aValue in aDatasets.variables.items():
                 if sKey.lower() == sVariable_surface.lower():
@@ -224,7 +199,7 @@ def map_mosart_output():
                     # map_mosart_variable(sFilename_out,sTitle, sUnit, aData_out, aExtent_in=aExtent_in)
                     break
 
-        sFilename_out = sWorkspace_analysis_case + slash + "surface_runoff" + sYear + ".png"
+        sFilename_out = os.path.join(sWorkspace_analysis_case, f"surface_runoff_{sYear}.png")
         aData_year1 = np.mean(aData_year, axis=0)
 
         print(np.sum(aData_year1))

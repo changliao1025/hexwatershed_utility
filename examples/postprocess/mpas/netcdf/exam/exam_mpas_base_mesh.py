@@ -169,20 +169,23 @@ def exam_mpas_base_mesh(sFilename_mpas_mesh_netcdf_base, iFlag_plot_in=None, sFo
 
 # create a main call
 if __name__ == "__main__":
+    from pathlib import Path
 
-    iFlag_plot_in = 1
-    sFolder_out = "/qfs/people/liao313/workspace/python/hexwatershed_utility/figures/mpas"
-    sPath_to_find = "/compyfs/liao313/04model/pyflowline/global/pyflowline20250101010/jigsaw/"
-    # find under this path for each folder
-    aFolder = os.listdir(sPath_to_find)
-    for sFolder in aFolder:
-        # get the length of the folder
-        nLength = len(sFolder)
-        if nLength > 3 and sFolder[0:3] == "tmp":
-            # this is the folder
-            sFilename_mpas_mesh_netcdf_base = os.path.join(sPath_to_find, sFolder, "mesh_out.nc")
-            exam_mpas_base_mesh(
-                sFilename_mpas_mesh_netcdf_base,
-                iFlag_plot_in=None,
-                sFolder_out=sFolder_out,
-            )
+    project_root = Path(__file__).resolve().parents[5]
+    sFolder_out = str(project_root / "figures" / "mpas")
+    sPath_to_find = str(project_root / "data" / "mpas" / "jigsaw")
+
+    if not os.path.isdir(sPath_to_find):
+        print(f"Input JIGSAW directory not found: {sPath_to_find}")
+    else:
+        os.makedirs(sFolder_out, exist_ok=True)
+        for sFolder in os.listdir(sPath_to_find):
+            if len(sFolder) > 3 and sFolder.startswith("tmp"):
+                sFilename_mpas_mesh_netcdf_base = os.path.join(
+                    sPath_to_find, sFolder, "mesh_out.nc"
+                )
+                exam_mpas_base_mesh(
+                    sFilename_mpas_mesh_netcdf_base,
+                    iFlag_plot_in=None,
+                    sFolder_out=sFolder_out,
+                )

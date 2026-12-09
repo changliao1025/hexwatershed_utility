@@ -49,8 +49,8 @@ def inject_dem_into_mpas_mesh_netcdf(
     if os.path.exists(sFilename_mesh_with_dem_netcdf):
         os.remove(sFilename_mesh_with_dem_netcdf)
 
-    from pyearth.gis.gdal.read.raster.gdal_read_geotiff_file import gdal_read_geotiff_file
-    from pyearth.gis.geometry.convert_longitude_range import convert_360_to_180_np
+    from pyearth.gis.gdal.read.raster.gdal_read_raster_file import gdal_read_raster_file
+    from pyearth.gis.geometry.convert_longitude_range import convert_360_to_180
 
     with nc.Dataset(sFilename_mesh_netcdf, "r") as pDatasets_mesh:
         format = pDatasets_mesh.file_format
@@ -72,13 +72,16 @@ def inject_dem_into_mpas_mesh_netcdf(
 
             aLatitudeCell = latCell0[:] / math.pi * 180
             aLongitudeCell = lonCell0[:] / math.pi * 180
-            aLongitudeCell_180 = convert_360_to_180_np(aLongitudeCell)
+            aLongitudeCell_180 = convert_360_to_180(aLongitudeCell)
             ncell = len(aLongitudeCell)
 
             aElevation = np.full(ncell, -9999.0, dtype=float)
 
             for dem_file in aFilename_dem_geotiff:
-                dem_data, pSpatialRef, pGeoTransform = gdal_read_geotiff_file(dem_file)
+                dem_ds = gdal_read_raster_file(dem_file)
+                dem_data = dem_ds["data"]
+                pGeoTransform = dem_ds["geotransform"]
+                nodata_val = dem_ds["missing_value"]
                 # Sample DEM for cells within raster bounds
                 x_min = pGeoTransform[0]
                 y_max = pGeoTransform[3]
@@ -100,7 +103,7 @@ def inject_dem_into_mpas_mesh_netcdf(
                     row = int((aLatitudeCell[idx] - y_max) / px_h)
                     if 0 <= row < dem_data.shape[0] and 0 <= col < dem_data.shape[1]:
                         val = dem_data[row, col]
-                        if val != -9999:
+                        if val != -9999 and (nodata_val is None or val != nodata_val):
                             aElevation[idx] = val
 
             elev_var = pDatasets_out.createVariable(

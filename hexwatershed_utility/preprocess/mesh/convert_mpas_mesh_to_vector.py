@@ -11,7 +11,7 @@ import numpy as np
 from osgeo import gdal, ogr, osr
 from pyearth.gis.gdal.gdal_validate_polygon_file import gdal_validate_polygon_file
 from pyearth.gis.gdal.gdal_vector_format_support import get_vector_driver_from_filename
-from pyearth.gis.geometry.convert_longitude_range import convert_360_to_180_np
+from pyearth.gis.geometry.convert_longitude_range import convert_360_to_180
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +83,8 @@ def convert_mpas_mesh_to_vector(
     pFieldDefn.SetPrecision(15)
     pLayerOut.CreateField(pFieldDefn)
     pLayerDefn = pLayerOut.GetLayerDefn()
-    aLongitudeCell_180 = convert_360_to_180_np(aLongitudeCell)
-    aLongitudeVertex_180 = convert_360_to_180_np(aLongitudeVertex)
+    aLongitudeCell_180 = convert_360_to_180(aLongitudeCell)
+    aLongitudeVertex_180 = convert_360_to_180(aLongitudeVertex)
 
     for i in range(ncell):
         dLon_center = float(aLongitudeCell_180[i])

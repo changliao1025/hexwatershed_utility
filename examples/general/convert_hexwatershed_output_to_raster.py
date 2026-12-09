@@ -5,9 +5,9 @@ import sys
 
 import numpy as np
 from osgeo import gdal, osr
-from pyearth.gis.gdal.read.raster.gdal_read_geotiff_file import gdal_read_geotiff_file
-from pyearth.gis.gdal.write.raster.gdal_write_geotiff_file import gdal_write_geotiff_file
-from pyearth.gis.spatialref.reproject_coodinates import (
+from pyearth.gis.gdal.read.raster.gdal_read_raster_file import gdal_read_raster_file
+from pyearth.gis.gdal.write.raster.gdal_write_raster_file import gdal_write_raster_file
+from pyearth.gis.spatialref.reproject_coordinates import (
     reproject_coordinates,
     reproject_coordinates_batch,
 )
@@ -68,12 +68,12 @@ def convert_hexwatershed_output_to_raster(
             # in general, because the square case should be used from a DEM, then it is more reasonable to use a raster based projection
             # call the pyearth api to read the spatial reference
 
-            dummy = gdal_read_geotiff_file(sFilename_spatial_reference_in)
-            pSpatialRef_target = dummy["spatialReference"]
+            dummy = gdal_read_raster_file(sFilename_spatial_reference_in, metadata_only=True)
+            pSpatialRef_target = dummy["spatial_reference"]
             # nrow = dummy['nrow']
             # ncolumn = dummy['ncolumn']
-            dPixelWidth = dummy["pixelWidth"]
-            dPixelHeight = dummy["pixelHeight"]
+            dPixelWidth = dummy["pixel_width"]
+            dPixelHeight = dummy["pixel_height"]
             # dOriginX_in = dummy['originX']
             # dOriginY_in = dummy['originY']
 
@@ -201,7 +201,7 @@ def convert_hexwatershed_output_to_raster(
     sFilename_flow_direction = os.path.join(sWorkspace_out, "flow_direction.tif")
 
     dMissing_value_in = -9999.0
-    gdal_write_geotiff_file(
+    gdal_write_raster_file(
         sFilename_dem,
         aDEM,
         dPixelWidth,
@@ -213,7 +213,7 @@ def convert_hexwatershed_output_to_raster(
     )
 
     dMissing_value_in = -9999.0
-    gdal_write_geotiff_file(
+    gdal_write_raster_file(
         sFilename_slope,
         aSlope,
         dPixelWidth,
@@ -225,7 +225,7 @@ def convert_hexwatershed_output_to_raster(
     )
 
     dMissing_value_in = -9999
-    gdal_write_geotiff_file(
+    gdal_write_raster_file(
         sFilename_flow_accumulation,
         aFlow_accumulation,
         dPixelWidth,
@@ -238,7 +238,7 @@ def convert_hexwatershed_output_to_raster(
     )
 
     dMissing_value_in = -9999
-    gdal_write_geotiff_file(
+    gdal_write_raster_file(
         sFilename_mask,
         aMask,
         dPixelWidth,
@@ -251,7 +251,7 @@ def convert_hexwatershed_output_to_raster(
     )
 
     dMissing_value_in = 0
-    gdal_write_geotiff_file(
+    gdal_write_raster_file(
         sFilename_flow_direction,
         aFlow_direction,
         dPixelWidth,

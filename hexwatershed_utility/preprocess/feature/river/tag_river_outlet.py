@@ -3,8 +3,8 @@ import os
 
 import numpy as np
 from osgeo import ogr
-from pyearth.gis.gdal.read.raster.gdal_read_geotiff_file import gdal_read_geotiff_file
-from pyearth.gis.gdal.write.raster.gdal_write_geotiff_file import gdal_write_geotiff_file
+from pyearth.gis.gdal.read.raster.gdal_read_raster_file import gdal_read_raster_file
+from pyearth.gis.gdal.write.raster.gdal_write_raster_file import gdal_write_raster_file
 
 logger = logging.getLogger(__name__)
 
@@ -64,17 +64,17 @@ def tag_river_outlet(
         )
 
     # read input river network raster
-    pDataset_dummy = gdal_read_geotiff_file(sFilename_river_network_raster_in)
-    aData_river = pDataset_dummy["dataOut"]
-    dOrigin_x = pDataset_dummy["originX"]
-    dOrigin_y = pDataset_dummy["originY"]
-    dPixel_width = pDataset_dummy["pixelWidth"]
-    dPixel_height = pDataset_dummy["pixelHeight"]
+    pDataset_dummy = gdal_read_raster_file(sFilename_river_network_raster_in)
+    aData_river = pDataset_dummy["data"]
+    dOrigin_x = pDataset_dummy["origin_x"]
+    dOrigin_y = pDataset_dummy["origin_y"]
+    dPixel_width = pDataset_dummy["pixel_width"]
+    dPixel_height = pDataset_dummy["pixel_height"]
     nrow = pDataset_dummy["nrow"]
     ncolumn = pDataset_dummy["ncolumn"]
-    dMissing_value_in = pDataset_dummy["missingValue"]
+    dMissing_value_in = pDataset_dummy["missing_value"]
     pProjection_in = pDataset_dummy["projection"]
-    dataType = pDataset_dummy["dataType"]
+    dataType = pDataset_dummy["data_type"]
 
     pLayer_vector.ResetReading()
 
@@ -101,7 +101,7 @@ def tag_river_outlet(
             )
 
     # write output raster
-    gdal_write_geotiff_file(
+    gdal_write_raster_file(
         sFilename_river_network_raster_mouth_tagged,
         aData_river,
         dPixel_width,

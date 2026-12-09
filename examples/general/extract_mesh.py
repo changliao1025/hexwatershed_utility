@@ -1,9 +1,6 @@
 import os
 
 from osgeo import gdal, ogr, osr
-from pyearth.toolbox.data.geoparquet.convert_geojson_to_geoparquet import (
-    convert_geojson_to_geoparquet,
-)
 
 sFilename_mesh = "/compyfs/liao313/04model/pyflowline/greatlakes/pyflowline20230701005/mpas.geojson"
 

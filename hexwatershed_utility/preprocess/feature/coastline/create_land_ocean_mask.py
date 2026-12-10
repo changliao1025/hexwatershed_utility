@@ -10,14 +10,15 @@ from pyearth.toolbox.analysis.image.raster_process import (
 from pyearth.toolbox.conversion.convert_vector_to_global_raster import (
     convert_vector_to_global_raster,
 )
-from pyearth.toolbox.data.ocean.define_land_ocean_mask import (
-    create_land_ocean_vector_mask_naturalearth,
-)
 from pyearth.toolbox.management.vector.merge_features import merge_features
 from pyearth.toolbox.management.vector.merge_vector_files import merge_vector_files
-from pyearth.toolbox.management.vector.remove_internal_polygon import remove_internal_polygon
 from pyearth.toolbox.management.vector.remove_small_polygon import remove_small_polygon
 from pyearthbuffer import gcsbuffer_file
+from pyearthmesh.utility.create_coastline_buffer import (
+    create_coastline_buffer,
+    prepare_coastline_vector,
+    simplify_vector_geometry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -133,70 +134,6 @@ def create_land_ocean_mask_from_hydrobasins(
     return sFilename_tif_wo_island, sFilename_vector_parquet_merged
 
 
-def simplify_vector_geometry(
-    sFilename_vector_in: str,
-    sFilename_vector_out: str,
-    dTolerance: float = 0.001,
-    verbose: bool = False,
-) -> None:
-    """
-    Simplify polygon geometries in a vector file while preserving topology.
-
-    Uses GDAL/OGR topology-preserving Douglas-Peucker simplification.
-    """
-    from osgeo import ogr
-    from pyearth.gis.gdal.gdal_vector_format_support import get_vector_format_from_filename
-
-    pInDs = ogr.Open(sFilename_vector_in, 0)
-    if pInDs is None:
-        raise RuntimeError(f"Could not open input vector dataset: {sFilename_vector_in}")
-
-    pInLayer = pInDs.GetLayer()
-    try:
-        driver_name = get_vector_format_from_filename(sFilename_vector_out)
-    except Exception:
-        driver_name = "GeoJSON"
-    pDriver = ogr.GetDriverByName(driver_name)
-    if pDriver is None:
-        pDriver = ogr.GetDriverByName("GeoJSON")
-
-    if os.path.exists(sFilename_vector_out):
-        try:
-            os.remove(sFilename_vector_out)
-        except Exception:
-            pass
-
-    pOutDs = pDriver.CreateDataSource(sFilename_vector_out)
-    if pOutDs is None:
-        pInDs = None
-        raise RuntimeError(f"Failed to create output datasource: {sFilename_vector_out}")
-
-    pOutLayer = pOutDs.CreateLayer(
-        pInLayer.GetName(),
-        srs=pInLayer.GetSpatialRef(),
-        geom_type=pInLayer.GetGeomType(),
-    )
-    in_defn = pInLayer.GetLayerDefn()
-    for i in range(in_defn.GetFieldCount()):
-        pOutLayer.CreateField(in_defn.GetFieldDefn(i))
-
-    pFeat = pInLayer.GetNextFeature()
-    while pFeat:
-        geom = pFeat.GetGeometryRef()
-        if geom is not None and not geom.IsEmpty():
-            simplified_geom = geom.SimplifyPreserveTopology(dTolerance)
-            out_feat = ogr.Feature(pOutLayer.GetLayerDefn())
-            out_feat.SetGeometry(simplified_geom if simplified_geom is not None else geom)
-            for i in range(in_defn.GetFieldCount()):
-                out_feat.SetField(i, pFeat.GetField(i))
-            pOutLayer.CreateFeature(out_feat)
-            out_feat = None
-        pFeat = pInLayer.GetNextFeature()
-
-    pInDs = None
-    pOutDs = None
-
-
 def create_land_ocean_mask_from_naturalearth(
     sWorkspace_output: str,
     sFilename_land_vector_in: Optional[str] = None,
@@ -263,84 +200,45 @@ def create_land_ocean_mask_from_naturalearth(
     """
     os.makedirs(sWorkspace_output, exist_ok=True)
 
-    if sFilename_land_vector_in is None:
-        sFilename_raw = os.path.join(sWorkspace_output, "land_ocean_mask_naturalearth.geojson")
-        create_land_ocean_vector_mask_naturalearth(
-            sFilename_raw,
-            sResolution_coastal=sResolution_nature_earth,
-            iFlag_exclude_antarctica=not bool(iFlag_antarctic),
-            dThreshold_area_island=dThreshold_area_island,
-            iFlag_remove_internal_rings=iFlag_remove_internal_rings,
-        )
-        sFilename_vector_cleaned = sFilename_raw
-    else:
-        sFilename_vector_cleaned = sFilename_land_vector_in
-        if dThreshold_area_island is not None and dThreshold_area_island > 0:
-            sFilename_wo_island = os.path.join(
-                sWorkspace_output, "land_ocean_mask_wo_island.geojson"
-            )
-            remove_small_polygon(
-                sFilename_vector_cleaned, sFilename_wo_island, dThreshold_area_island
-            )
-            sFilename_vector_cleaned = sFilename_wo_island
-
-        if iFlag_remove_internal_rings:
-            sFilename_wo_rings = os.path.join(
-                sWorkspace_output, "land_ocean_mask_wo_internal_ring.geojson"
-            )
-            remove_internal_polygon(sFilename_vector_cleaned, sFilename_wo_rings)
-            sFilename_vector_cleaned = sFilename_wo_rings
-
-    # Coastline simplification
-    if iFlag_simplify_coastline:
-        sFilename_simplified = os.path.join(sWorkspace_output, "land_ocean_mask_simplified.geojson")
-        simplify_vector_geometry(
-            sFilename_vector_cleaned,
-            sFilename_simplified,
-            dTolerance=dTolerance_simplify,
-            verbose=verbose,
-        )
-        sFilename_vector_current = sFilename_simplified
-    else:
-        sFilename_vector_current = sFilename_vector_cleaned
+    sFilename_vector_current = prepare_coastline_vector(
+        sWorkspace_output=sWorkspace_output,
+        sFilename_land_vector_in=sFilename_land_vector_in,
+        sResolution_nature_earth_coastline_in=sResolution_nature_earth,
+        iFlag_antarctic_in=iFlag_antarctic,
+        dThreshold_area_island=dThreshold_area_island,
+        iFlag_remove_internal_rings_in=int(iFlag_remove_internal_rings),
+        iFlag_simplify_coastline_in=int(iFlag_simplify_coastline),
+        dTolerance_simplify_in=dTolerance_simplify,
+        iFlag_verbose_in=int(verbose),
+    )
 
     # Vector buffering
     if dDistance_buffer_meter is not None and dDistance_buffer_meter > 0:
-        if sFilename_vector_out is None:
-            sFilename_vector_final = os.path.join(
-                sWorkspace_output, "land_ocean_mask_buffered.geojson"
-            )
-        else:
-            sFilename_vector_final = sFilename_vector_out
-
-        gcsbuffer_file(
-            input_file=sFilename_vector_current,
-            output_file=sFilename_vector_final,
-            distance=dDistance_buffer_meter,
-            dissolve=bool(iFlag_simplify_buffer),
-            min_area=dThreshold_area_island,
+        sFilename_vector_final = (
+            sFilename_vector_out
+            if sFilename_vector_out is not None
+            else os.path.join(sWorkspace_output, "land_ocean_mask_buffered.geojson")
+        )
+        create_coastline_buffer(
+            dThreshold_area_island=None,
+            dDistance_buffer_meter=dDistance_buffer_meter,
+            sFilename_out=sFilename_vector_final,
+            iFlag_antarctic_in=1,
+            iFlag_simplify_in=iFlag_simplify_buffer,
+            iFlag_simplify_coastline_in=0,
+            iFlag_verbose_in=int(verbose),
+            sFilename_land_vector_in=sFilename_vector_current,
+        )
+    elif sFilename_vector_out is not None and sFilename_vector_out != sFilename_vector_current:
+        sFilename_vector_final = simplify_vector_geometry(
+            sFilename_vector_current,
+            sFilename_vector_out,
+            iFlag_antarctic=1,
+            iFlag_simplify=0,
             verbose=verbose,
         )
     else:
-        if sFilename_vector_out is not None and sFilename_vector_out != sFilename_vector_current:
-            # Copy or convert to requested output format/destination
-            from osgeo import ogr
-            from pyearth.gis.gdal.gdal_vector_format_support import get_vector_format_from_filename
-
-            pInDs = ogr.Open(sFilename_vector_current, 0)
-            driver_name = get_vector_format_from_filename(sFilename_vector_out)
-            pDriver = ogr.GetDriverByName(driver_name)
-            if pDriver is not None and pInDs is not None:
-                if os.path.exists(sFilename_vector_out):
-                    try:
-                        os.remove(sFilename_vector_out)
-                    except Exception:
-                        pass
-                pDriver.CopyDataSource(pInDs, sFilename_vector_out)
-                pInDs = None
-            sFilename_vector_final = sFilename_vector_out
-        else:
-            sFilename_vector_final = sFilename_vector_current
+        sFilename_vector_final = sFilename_vector_current
 
     # Raster conversion
     sFilename_fixed: Optional[str] = None
@@ -395,5 +293,4 @@ def create_land_ocean_mask_from_naturalearth(
 __all__ = [
     "create_land_ocean_mask_from_hydrobasins",
     "create_land_ocean_mask_from_naturalearth",
-    "simplify_vector_geometry",
 ]

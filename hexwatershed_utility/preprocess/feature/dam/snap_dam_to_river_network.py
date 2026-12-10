@@ -5,7 +5,7 @@ from typing import Dict, Optional
 from osgeo import ogr, osr
 from pyearth.gis.gdal.gdal_vector_format_support import get_vector_driver_from_filename
 from pyearth.toolbox.mesh.vertex import pyvertex
-from pyflowline.formats.read_flowline import read_flowline_vector
+from pyearthriver.formats.load_flowline import read_flowlines_from_vector
 from rtree.index import Index as RTreeindex
 
 logger = logging.getLogger(__name__)
@@ -124,7 +124,7 @@ def snap_dam_to_river_network(
     pLayerDefn_on = pLayer_on.GetLayerDefn()
     pLayerDefn_merged = pLayer_merged.GetLayerDefn()
 
-    aFlowline, _ = read_flowline_vector(sFilename_river)
+    aFlowline, _ = read_flowlines_from_vector(sFilename_river, return_spatial_ref=True)
     nFlowline = len(aFlowline)
 
     index_flowline = RTreeindex()

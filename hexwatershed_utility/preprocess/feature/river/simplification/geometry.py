@@ -4,19 +4,22 @@ import logging
 
 import numpy as np
 from pyearthbuffer import gcsbuffer
-from pyflowline.formats.convert_coordinates import convert_gcs_coordinates_to_flowline
+from pyearthriver.formats.convert_coordinates import convert_gcs_coordinates_to_flowline
 
 logger = logging.getLogger(__name__)
 
 
 def convert_geometry_flowline(pGeometry_in, lFlowlineIndex, lID, lOutletID, lStream_order):
-    """Convert an OGR LineString geometry into a PyFlowline flowline object."""
+    """Convert an OGR LineString geometry into a PyEarthRiver flowline object."""
     nPoint = pGeometry_in.GetPointCount()
     if nPoint < 2:
         logger.debug("Skipping empty flowline (nPoint=%d)", nPoint)
         return None
     aCoords = [[pt[0], pt[1]] for pt in (pGeometry_in.GetPoint(i) for i in range(nPoint))]
     pFlowline = convert_gcs_coordinates_to_flowline(np.array(aCoords))
+    if pFlowline is None:
+        logger.debug("Skipping degenerate flowline with no valid edges")
+        return None
     pFlowline.lFlowlineIndex = lFlowlineIndex
     pFlowline.lFlowlineID = lID
     pFlowline.iStream_segment = lOutletID

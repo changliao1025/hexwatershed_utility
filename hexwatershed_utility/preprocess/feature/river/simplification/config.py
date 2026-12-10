@@ -7,7 +7,6 @@ from typing import Optional
 
 import yaml
 from osgeo import gdal, ogr
-from pyflowline.config import create_configuration
 
 from hexwatershed_utility.preprocess.feature.river.get_outlet_location import get_outlet_location
 
@@ -16,6 +15,14 @@ logger = logging.getLogger(__name__)
 
 def initialize_pyflowline_config(sWorkspace_output: str, nOutlet_actual: int):
     """Create PyFlowline main and basin template configuration YAML files."""
+    try:
+        from pyflowline.config import create_configuration
+    except ImportError as exc:
+        raise ImportError(
+            "pyflowline is required when iFlag_pyflowline_configuration_in=1. "
+            "Install it via 'pip install pyflowline'."
+        ) from exc
+
     sFilename_configuration_yaml = os.path.join(sWorkspace_output, "pyflowline_configuration.yaml")
     create_configuration(
         sFilename_configuration_yaml,

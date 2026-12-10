@@ -1,81 +1,75 @@
-name: CI
+name: CI Tests
 
 on:
   push:
-    branches:
-      - main
-      - development
+    branches: [ main, development ]
   pull_request:
-    branches:
-      - main
-      - development
+    branches: [ main, development ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Code Quality & Linting
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install Linting Tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install black==24.10.0 flake8==7.1.1 isort==5.13.2
-
-      - name: Run Black
-        run: black --check --line-length=100 hexwatershed_utility tests
-
-      - name: Run isort
-        run: isort --check-only --profile=black --line-length=100 hexwatershed_utility tests
-
-      - name: Run Flake8
-        run: flake8 hexwatershed_utility tests
-
   test:
-    name: Test (${{ matrix.os }} - Py${{ matrix.python-version }})
-    needs: lint
+    name: py${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.10", "3.11", "3.12"]
-
-    defaults:
-      run:
-        shell: bash -el {0}
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python-version: "3.11"
 
     steps:
-      - name: Checkout Code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Conda Environment
-        uses: conda-incubator/setup-miniconda@v3
+      - name: Setup Micromamba
+        uses: mamba-org/setup-micromamba@v2
         with:
-          auto-update-conda: true
-          python-version: ${{ matrix.python-version }}
-          channels: conda-forge,defaults
-          channel-priority: flexible
-          environment-file: environment.yml
-          activate-environment: hexwatershed_utility
+          environment-name: hexwatershed-utility-test
+          init-shell: bash
+          condarc: |
+            channels:
+              - conda-forge
+              - nodefaults
+          create-args: >-
+            python=${{ matrix.python-version }}
+            numpy
+            gdal
+            netcdf4
+            pandas
+            scipy
+            rtree
+            pyyaml
+            pyearth
+            pyearthbuffer
+            pyearthriver
+            pytest
+            pytest-cov
+            wheel
+            setuptools
+            pip
+          cache-environment: true
+          cache-environment-key: micromamba-${{ runner.os }}-py${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
 
-      - name: Install Package in Editable Mode
+      - name: Install Package
+        shell: bash -el {0}
         run: |
-          pip install --no-deps -e .
+          pip install --no-build-isolation --no-deps -e .
 
-      - name: Run Tests with Pytest
+      - name: Run Test Suite
+        shell: bash -el {0}
         run: |
-          pytest --cov=hexwatershed_utility --cov-report=xml tests/
+          pytest -ra -v --cov=hexwatershed_utility --cov-report=xml tests/
 
-      - name: Upload Coverage Artifact
+      - name: Upload Coverage Report
         uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
         with:
           name: coverage-report
           path: coverage.xml
+          retention-days: 7

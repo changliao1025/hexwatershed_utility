@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 from pyearthriver.classes.rivergraph import pyrivergraph
-from pyflowline.formats.export_flowline import export_flowline_to_vector
+from pyearthriver.formats.export_flowline import export_flowline_to_vector
 
 from hexwatershed_utility.preprocess.feature.river.simplification.config import (
     append_basin_to_logfile,

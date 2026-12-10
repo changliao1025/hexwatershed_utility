@@ -9,7 +9,7 @@ from osgeo import gdal, ogr
 from pyearth.gis.geometry.calculate_distance_based_on_longitude_latitude import (
     calculate_distance_based_on_longitude_latitude,
 )
-from pyflowline.formats.export_flowline import export_flowline_to_vector
+from pyearthriver.formats.export_flowline import export_flowline_to_vector
 from rtree.index import Index as RTreeindex
 
 from hexwatershed_utility.preprocess.feature.river.simplification.geometry import (

@@ -1,0 +1,67 @@
+# Example YAML Configuration for 1D Flow Routing Parameter Preparation
+
+input:
+  # Path to input HexWatershed JSON mesh file (relative to project root or absolute)
+  hexwatershed_json: "data/hexwatershed.json"
+  hexwatershed_mesh_geojson: "data/mpas.geojson"
+  hexwatershed_flow_direction_geojson: "data/flow_direction.geojson"
+  # Optional: template parameter NetCDF file (e.g. for NetCDF format compatibility)
+  template_parameter_nc: ""
+
+  # Optional: external GeoTIFF DEM file(s) to sample elevations from via GDAL
+  dem_geotiff: "data/dem.tif"
+
+  # Optional: external GeoTIFF slope raster
+  # slope_geotiff: "data/slope.tif"
+
+  # Optional: annual runoff NetCDF file(s) or raster to derive bankfull geometry
+  runoff_files:
+    - "data/runoff/runoff_1980.nc"
+    - "data/runoff/runoff_1981.nc"
+  variable_runoff: "totrunoff"
+
+output:
+  # Target model: "default" (generic standard 1D routing), "mosart", or "cama_flood"
+  target_model: "default"
+
+  # Target output directory
+  output_dir: "data/output/routing_1d"
+
+  # Explicit output paths (optional, automatically derived from output_dir if omitted)
+  # parameter_nc: "data/output/routing_1d/routing_parameter.nc"
+  # domain_nc: "data/output/routing_1d/routing_domain.nc"
+
+  # Export 1D binary vectors (.bin) alongside NetCDF (useful for CaMa-Flood Fortran)
+  export_binary: false
+
+parameters:
+  # Minimum channel bed slope threshold (m/m)
+  min_slope: 0.0005
+
+  # Re-derive channel bed slope from bed elevations and flowline reach lengths
+  recalculate_slope: false
+
+  # Apply topological downhill hydrological conditioning to bed elevations
+  condition_dem: false
+
+  # Hydraulic geometry power-law scaling coefficients (get_geometry)
+  pWidth: 7.2
+  pDepth: 0.27
+
+  # Trapezoidal channel bank side slope ratio (z horizontal : 1 vertical)
+  channel_side_slope: 1.0
+
+  # Optional: ratio of channel bed width to bankfull width (alternative to side slope)
+  # bed_width_ratio: 0.6
+
+  # Manning's roughness coefficients
+  manning_river: 0.035
+  manning_floodplain: 0.07
+  manning_hillslope: 0.1
+  manning_tributary: 0.05
+
+  # Number of sub-grid floodplain elevation profile stages
+  flood_levels: 10
+
+  # Maximum downstream connections per cell for bifurcation (default: auto-detected or 1)
+  # max_downstream: 2

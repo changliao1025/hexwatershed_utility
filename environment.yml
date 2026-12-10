@@ -1,18 +1,19 @@
-name: earthmesh
+name: hexwatershed_utility
 channels:
   - conda-forge
   - defaults
 dependencies:
-  - python>=3.10
+  - python>=3.11
   - numpy
-  - gdal
+  - scipy
+  - pandas
   - netcdf4
-  - shapely
-  - cartopy
-  - jigsaw
-  - jigsawpy
-  - mpas-tools
+  - gdal
+  - rtree
+  - pyyaml
   - pyearth
+  - pyearthbuffer
+  - pyearthriver
   - pip
   - pip:
-    - -e .[docs,dev]
+    - -e .[dev,docs,viz]
